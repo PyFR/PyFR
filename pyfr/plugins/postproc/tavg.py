@@ -267,6 +267,7 @@ class TavgDataSource(BaseDataSource):
         if self.cfg.getint('solver', 'order') < 2:
             raise ValueError('Statistics field expansion requires a solution '
                              'of order >= 2')
+        super().prepare(mesh, soln, pp_plugins)
 
         # Averaged data lacks stored gradients; compute them on demand
         rec = FieldRecovery(mesh, self.cfg)

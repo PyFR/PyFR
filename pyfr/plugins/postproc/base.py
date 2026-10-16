@@ -38,6 +38,9 @@ class BasePostProcPlugin(BasePlugin):
     def derived_fields(self, fields):
         return {}
 
+    def prepare(self, mesh, soln):
+        pass
+
     def run(self, data):
         no_grads = bool(self.grad_fields) and not data.has_grads
         no_laps = bool(self.lap_fields) and not data.has_laps
