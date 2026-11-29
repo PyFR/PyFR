@@ -5,15 +5,14 @@
 <%pyfr:macro name='nirf_source' params='t, u, ploc, src'
              externs='frame_omega_x, frame_omega_y, frame_omega_z,
                       frame_alpha_x, frame_alpha_y, frame_alpha_z,
-                      frame_baccel_x, frame_baccel_y, frame_baccel_z'>
-    fpdtype_t omega[3], alpha[3];
+                      frame_ajerk_x, frame_ajerk_y, frame_ajerk_z,
+                      frame_baccel_x, frame_baccel_y, frame_baccel_z,
+                      frame_bjerk_x, frame_bjerk_y, frame_bjerk_z,
+                      frame_tode'>
+    fpdtype_t omega[] = ${pyfr.carray(frame_omega)};
+    fpdtype_t alpha[] = ${pyfr.carray(frame_alpha)};
     fpdtype_t r[3] = {}, v[3] = {}, oxr[3] = {}, f[${ndims}];
     fpdtype_t invrho = 1.0/u[0];
-
-% for i in range(3):
-    omega[${i}] = ${frame_omega[i]};
-    alpha[${i}] = ${frame_alpha[i]};
-% endfor
 
 % for i in range(ndims):
     r[${i}] = ploc[${i}] - ${frame_origin[i]};

@@ -81,7 +81,7 @@ in-situ by :ref:`soln-plugin-ascent`, the current one.  Renders made
 with Ascent show the body in its lab-frame orientation.  Residuals are
 rates in the body frame and are exported unchanged, and a spanwise
 export is only meaningful for rotation about the span axis.  Reads
-``center-of-rot`` from ``[solver-plugin-nirf]`` and, from
+``centre-of-rot`` from ``[solver-plugin-nirf]`` and, from
 ``[postproc-plugin-nirf]``:
 
 #. ``apply-translation`` --- also translate the body to its lab-frame

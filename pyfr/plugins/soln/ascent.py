@@ -515,7 +515,6 @@ class AscentRenderer:
         mesh_n[f'{dom}/topologies/{sname}/type'] = 'unstructured'
 
         self._write_coords(dom, sname, xyz)
-
         self._write_field_meta(mesh_n, dom, sname)
 
         sdiv = get_subdiv(etype, self.divisor)

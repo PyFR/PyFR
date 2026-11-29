@@ -44,7 +44,7 @@ Common options
 
     ``prescribed`` | ``free``
 
-#. ``center-of-rot`` --- centre of rotation, also used as the moment
+#. ``centre-of-rot`` --- centre of rotation, also used as the moment
    reference point (defaults to the origin):
 
     ``(x, y, [z])``
@@ -79,16 +79,22 @@ only one of them may name ``t`` first: ``min(t, t1)`` is joined by
 Free motion
 ===========
 
-The body responds to the aerodynamic loads integrated over the
-boundary named by ``boundary``.  The rigid-body equations are
-integrated with Heun's method; in 3D the gyroscopic term is included.
-The position, translational velocity and acceleration of the frame are
-held in lab axes and its angular velocity and acceleration in body
-axes, with ``center-of-rot`` taken to be the centre of mass.  A new
-run takes its initial accelerations from the loads on the initial
-solution.  A restart continues from the accelerations stored in the
-solution file, which for a ``prescribed`` run are those of the
-prescribed motion.
+The body responds to the aerodynamic force and moment integrated over
+the boundary named by ``boundary``.  Each time these are integrated
+the accelerations of the body are updated; in 3D the gyroscopic term
+is included.  Between updates the flow is shown the state of the body
+extrapolated in time, with its accelerations varying linearly at the
+rate found from the last two updates, and at the next update the body
+is moved to where that extrapolation has it.  The scheme is second
+order in the interval between updates.  The position, translational
+velocity and acceleration of the frame are held in lab axes and its
+angular velocity and acceleration in body axes, with ``centre-of-rot``
+taken to be the centre of mass.  A new run takes its initial
+accelerations from the forces on the initial solution.  A restart
+continues from the accelerations stored in the solution file, which
+for a ``prescribed`` run are those of the prescribed motion; the rate
+at which they were changing is not stored, so they are held constant
+until the first update of the restart.
 
 #. ``mass`` --- body mass:
 
@@ -101,24 +107,25 @@ prescribed motion.
 
 #. ``dof`` --- comma-separated active degrees of freedom, any subset
    of ``x, y, rz`` (2D) or ``x, y, z, rx, ry, rz`` (3D), defaulting
-   to all, or ``none`` for a body which does not respond to the loads.
+   to all, or ``none`` for a body which does not respond to the forces.
    Translations are along the lab axes and rotations about the body
    axes:
 
     *string*
 
-#. ``dt-ode`` --- interval at which the body is advanced.  The loads
-   are integrated over ``boundary`` and the rigid-body equations
-   stepped only once the solution has advanced by this much since the
-   last update, defaults to every solver step:
+#. ``rtol`` --- relative tolerance on the error in the state of the
+   body between updates.  The error is estimated from how far the
+   accelerations found at an update have departed from their
+   extrapolation, and the interval to the next update is chosen to
+   keep it within ``atol`` plus ``rtol`` times the magnitude of the
+   state.  Defaults to zero, which updates the body every solver
+   step:
 
     *float*
 
-   .. note::
+#. ``atol`` --- absolute tolerance on the same (defaults to zero):
 
-      Often, the ``dt-ode`` can be orders of magnitude larger than the
-      solver time step.  For best performance, increase ``dt-ode`` as
-      much as possible while still resolving the body motion.
+    *float*
 
 #. ``frame-loc0`` --- initial frame position:
 
@@ -156,7 +163,7 @@ throttled.  Each record holds the time, the rotation angles about
 *x*, *y* and *z* of the ZYX Euler sequence (about *z* alone in 2D),
 the angular velocity and acceleration, the frame position, velocity
 and acceleration, and the force and moment.  The force and moment are
-reported in body axes, the moment being taken about ``center-of-rot``.
+reported in body axes, the moment being taken about ``centre-of-rot``.
 
 #. ``boundary`` --- boundary over which to integrate the pressure and
    viscous stress; may be a brace enumeration such as ``{wall, fin}``,
@@ -218,11 +225,12 @@ Example:
 
     [solver-plugin-nirf]
     motion = free
-    center-of-rot = (0.0, 0.0)
+    centre-of-rot = (0.0, 0.0)
     mass = 1.0
     inertia = 0.1
     dof = y, rz
     boundary = {wall, fin}
-    dt-ode = 1e-4
+    rtol = 1e-6
+    atol = 1e-8
     file = trajectory.csv
     dt-out = 1e-3
