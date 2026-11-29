@@ -38,10 +38,10 @@ def _dfabs(x):
     return call('copysign', [Float(1.0), x])
 
 
-_dfmin = (lambda x, y: Ternary(Binary('<=', x, y), Int(1), Int(0)),
-          lambda x, y: Ternary(Binary('<=', x, y), Int(0), Int(1)))
-_dfmax = (lambda x, y: Ternary(Binary('<', x, y), Int(0), Int(1)),
-          lambda x, y: Ternary(Binary('<', x, y), Int(1), Int(0)))
+_dfmin = (lambda x, y: Ternary(Binary('<=', x, y), Float(1.0), Float(0.0)),
+          lambda x, y: Ternary(Binary('<=', x, y), Float(0.0), Float(1.0)))
+_dfmax = (lambda x, y: Ternary(Binary('<', x, y), Float(0.0), Float(1.0)),
+          lambda x, y: Ternary(Binary('<', x, y), Float(1.0), Float(0.0)))
 
 
 class Differentiator:
