@@ -245,7 +245,7 @@ class FluidForcePlugin(PublishMixin, SeriesWriterMixin, BaseSolnPlugin):
         # MPI info
         comm, rank, root = get_comm_rank_root()
 
-        # Integrate the pressure and viscous loads over our rank
+        # Integrate the pressure and viscous forces over our rank
         fm = self.ff_int(intg)
 
         # Reduce and output if we're the root rank

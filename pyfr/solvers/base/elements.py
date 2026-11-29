@@ -151,7 +151,6 @@ class BaseElements:
         vars |= dict(zip('xyz', coords.swapaxes(0, 1)))
 
         exprs = {dv: self.cfg.getexpr('soln-ics', dv) for dv in self.privars}
-
         exprs |= rewrite('soln-ics', exprs)
 
         # Evaluate the ICs from the config file
