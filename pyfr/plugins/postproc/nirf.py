@@ -24,7 +24,7 @@ class NIRFPostProc(BasePostProcPlugin):
         self._velo = sdata['velo'][:ndims]
 
         # Locate the centre of rotation in the body and lab frames
-        x0 = soln.config.getliteral('solver-plugin-nirf', 'center-of-rot',
+        x0 = soln.config.getliteral('solver-plugin-nirf', 'centre-of-rot',
                                     (0,)*ndims)
         self._x0 = np.array(x0, dtype=float)
         self._x0lab = self._x0.copy()
