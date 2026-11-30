@@ -21,8 +21,6 @@ _npeval_syms = {
 
 
 class NPEvalCodeGenerator(CodeGenerator):
-    _func_canon = {'fabs': 'abs', 'fmin': 'min', 'fmax': 'max'}
-
     def _generate_expr(self, expr):
         match expr:
             # Select between the branches of a conditional point by point
