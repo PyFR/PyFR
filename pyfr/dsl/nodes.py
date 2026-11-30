@@ -264,6 +264,9 @@ UNARY_OPS = frozenset(['+', '-', '!', '~', '++', '--'])
 POSTFIX_OPS = frozenset(['++', '--'])
 PRECISE_REGIONS = frozenset(['fp-precise'])
 
+# Bare names of the functions we also accept under their C spellings
+C_FUNCS = {'fabs': 'abs', 'fmin': 'min', 'fmax': 'max'}
+
 
 def unwrap_index(expr):
     indices = []

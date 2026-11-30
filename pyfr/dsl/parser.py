@@ -1,13 +1,13 @@
 from dataclasses import replace
 import re
 
-from pyfr.dsl.nodes import (BINARY_OPS, COMPOUND_ASSIGN, POSTFIX_OPS,
-                            PRECEDENCE, RIGHT_ASSOC, UNARY_OPS, ArrayInit,
-                            Assign, Binary, Block, Break, Call, Cast, Comment,
-                            Continue, DoWhile, DSLCall, DSLVar, ExprStmt,
-                            Float, For, If, Index, Int, MultiDecl, Postfix,
-                            Program, Region, String, Ternary, Typedef, Unary,
-                            Var, VarDecl, While)
+from pyfr.dsl.nodes import (BINARY_OPS, C_FUNCS, COMPOUND_ASSIGN,
+                            POSTFIX_OPS, PRECEDENCE, RIGHT_ASSOC, UNARY_OPS,
+                            ArrayInit, Assign, Binary, Block, Break, Call,
+                            Cast, Comment, Continue, DoWhile, DSLCall, DSLVar,
+                            ExprStmt, Float, For, If, Index, Int, MultiDecl,
+                            Postfix, Program, Region, String, Ternary,
+                            Typedef, Unary, Var, VarDecl, While)
 
 
 class Parser:
@@ -305,8 +305,11 @@ class Parser:
                     # Canonicalise pow
                     if tok.value == 'pow':
                         return Binary('**', *args)
+                    # Canonicalise the spelling of the other functions
                     else:
-                        return Call(Var(tok.value), args)
+                        name = C_FUNCS.get(tok.value, tok.value)
+
+                        return Call(Var(name), args)
                 else:
                     return Var(tok.value)
             case 'DSL':
