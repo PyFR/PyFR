@@ -76,13 +76,12 @@ Transforms the solution of a non-inertial reference frame run (see
 (lab) frame: the coordinates are rotated and, optionally, translated to
 the body's lab-frame position, and the velocity, its gradients and any
 derived quantities take their lab-frame values.  The frame state is
-that stored in the solution file by the solver plugin or, when run
-in-situ by :ref:`soln-plugin-ascent`, the current one.  Renders made
-with Ascent show the body in its lab-frame orientation.  Residuals are
-rates in the body frame and are exported unchanged, and a spanwise
-export is only meaningful for rotation about the span axis.  Reads
-``centre-of-rot`` from ``[solver-plugin-nirf]`` and, from
-``[postproc-plugin-nirf]``:
+that stored in the solution file by the solver plugin, along with the
+centre of rotation, or, when run in-situ by :ref:`soln-plugin-ascent`,
+the current one.  Renders made with Ascent show the body in its
+lab-frame orientation.  Residuals are rates in the body frame and are
+exported unchanged, and a spanwise export is only meaningful for
+rotation about the span axis.  Reads, from ``[postproc-plugin-nirf]``:
 
 #. ``apply-translation`` --- also translate the body to its lab-frame
    position.  Left off, the body is turned about its centre of

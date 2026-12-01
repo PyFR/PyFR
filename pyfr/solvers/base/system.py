@@ -29,9 +29,6 @@ class BaseSystem:
         self.mesh = mesh
         self.cfg = cfg
 
-        # Plugin kernel-creation callbacks
-        self._kernel_callbacks = []
-
         # Conservative and physical variable names
         convars = self.elementscls.convars(mesh.ndims, cfg)
         privars = self.elementscls.privars(mesh.ndims, cfg)
@@ -47,6 +44,15 @@ class BaseSystem:
 
         # Obtain a nonce to uniquely identify this system
         self.nonce = nonce = str(next(self._nonce_seq))
+
+        # Read the initial condition expressions of a new run
+        if initsoln:
+            self._ic_exprs = {}
+        else:
+            self._ic_exprs = {v: cfg.getexpr('soln-ics', v) for v in privars}
+
+        # Track how plugins have rewritten them
+        self._ic_rexprs = {}
 
         # Load the elements
         eles, elemap, ics = self._load_eles(mesh, initsoln, nonce)
@@ -105,20 +111,16 @@ class BaseSystem:
         )
 
     def rewrite_ic_exprs(self, fn):
-        for eles, eb in zip(self.ele_map.values(), self.ele_banks):
-            ics = eles.set_ics_from_cfg(fn)
+        # Let the plugin rewrite the expressions of the initial conditions
+        rexprs = fn('soln-ics', dict(self._ic_exprs))
 
-            # Write the initial conditions to each of the RHS banks
-            for b in eb[:self.nrhs]:
-                b.set(ics)
+        # Ensure each expression is rewritten by at most one plugin
+        free = self._ic_exprs.keys() - self._ic_rexprs.keys()
+        if bad := rexprs.keys() - free:
+            raise ValueError(f'Plugin cannot rewrite option {min(bad)!r} '
+                             'of [soln-ics]')
 
-    def register_kernel_callback(self, names, callback):
-        # Check for extern name clashes with other plugins
-        for cb_names, _ in self._kernel_callbacks:
-            if clash := [n for n in names if n in cb_names]:
-                raise ValueError(f'Extern name clash: {clash}')
-
-        self._kernel_callbacks.append((tuple(names), callback))
+        self._ic_rexprs |= rexprs
 
     def make_field_views(self, field, layout='fpts', bc_layout=None,
                          vshape=()):
@@ -174,6 +176,17 @@ class BaseSystem:
             register(m, lhs, rhs, m.next_mpi_tag())
 
     def commit(self):
+        # Evaluate the initial conditions of a new run
+        if self._ic_exprs:
+            exprs = self._ic_exprs | self._ic_rexprs
+
+            for eles, eb in zip(self.ele_map.values(), self.ele_banks):
+                ics = eles.set_ics_from_cfg(exprs)
+
+                # Write the initial conditions to each of the RHS banks
+                for b in eb[:self.nrhs]:
+                    b.set(ics)
+
         # Prepare the kernels and any associated MPI requests
         self._gen_kernels(self.nrhs, self.ele_map.values(), self._int_inters,
                           self._mpi_inters, self._bc_inters)
@@ -212,8 +225,9 @@ class BaseSystem:
         if initsoln:
             ics = [ele.set_ics_from_soln(initsoln.data[et], initsoln.config)
                    for et, ele in elemap.items()]
+        # Leave those of a new run to be evaluated on commit
         else:
-            ics = [ele.set_ics_from_cfg() for ele in eles]
+            ics = [None]*len(eles)
 
         # Allocate these elements on the backend
         for ele in eles:
@@ -344,12 +358,6 @@ class BaseSystem:
                             kernels[key].append(kern)
 
                             tag_kern(pn, p, kern)
-
-        allkerns = [k for ks in kernels.values() for k in ks]
-        for cb_names, cb in self._kernel_callbacks:
-            for k in allkerns:
-                if not k.argnames.isdisjoint(cb_names):
-                    cb(k)
 
     def _gen_mpireqs(self, mpiint):
         self._mpireqs = mpireqs = defaultdict(list)
