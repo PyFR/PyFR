@@ -121,7 +121,7 @@ class BaseElements:
         else:
             self.get_vect_fpts_for_inters = self._get_vect_fpts_for_inters
 
-    def set_ics_from_cfg(self, rewrite=lambda sect, exprs: {}):
+    def set_ics_from_cfg(self, exprs):
         # Bring simulation constants into scope
         vars = self.cfg.items_as('constants', float)
 
@@ -149,9 +149,6 @@ class BaseElements:
             coords = self.ploc_at_np('upts')
 
         vars |= dict(zip('xyz', coords.swapaxes(0, 1)))
-
-        exprs = {dv: self.cfg.getexpr('soln-ics', dv) for dv in self.privars}
-        exprs |= rewrite('soln-ics', exprs)
 
         # Evaluate the ICs from the config file
         ics = [npeval(exprs[dv], vars) for dv in self.privars]

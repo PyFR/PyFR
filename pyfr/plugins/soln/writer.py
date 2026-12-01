@@ -1,5 +1,6 @@
 from pyfr.inifile import Inifile
 from pyfr.mpiutil import get_comm_rank_root
+from pyfr.plugins.common import OutputClock
 from pyfr.plugins.mixins import PostactionMixin, RegionMixin
 from pyfr.plugins.soln.base import BaseSolnPlugin
 from pyfr.writers.native import NativeWriter
@@ -73,20 +74,18 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
                               not self.cfg.hasopt(cfgsect, 'dt-out'))
 
         if self._trigger_only:
-            self.dt_out = None
-            self.tout_last = None
+            self._clock = None
         else:
             # Output time step and last output time
-            self.dt_out = self.cfg.getfloat(cfgsect, 'dt-out')
-            self.tout_base = self.tout_last = intg.tcurr
+            dt_out = self.cfg.getfloat(cfgsect, 'dt-out')
 
             # Register our output times with the integrator
-            intg.call_plugin_dt(intg.tcurr, self.dt_out)
+            self._clock = OutputClock(intg, dt_out, self.tol)
 
             # If we're not restarting then make sure we write out the
             # initial solution when we are called for the first time
             if not intg.isrestart:
-                self.tout_last -= self.dt_out
+                self._clock.tlast -= dt_out
 
     def _prepare_metadata(self, intg):
         comm, rank, root = get_comm_rank_root()
@@ -157,14 +156,13 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
 
         if self._trigger_only:
             self._do_write(intg)
-        elif intg.tcurr - self.tout_last < self.dt_out - self.tol:
+        elif not self._clock.due(intg.tcurr):
             return
         else:
             self._do_write(intg)
 
             # Advance the output clock to the most recent due time
-            nout = (intg.tcurr - self.tout_base + self.tol) // self.dt_out
-            self.tout_last = self.tout_base + nout*self.dt_out
+            self._clock.advance(intg.tcurr)
 
     def trigger_for(self, intg, action):
         self._do_write(intg)

@@ -155,7 +155,11 @@ class BaseIntegrator(metaclass=RegisterMeta):
 
         plugins = []
 
-        for s in self.cfg.sections():
+        # Order the solver plugins ahead of the solution plugins
+        sects = sorted(self.cfg.sections(),
+                       key=lambda s: s.startswith('soln-plugin-'))
+
+        for s in sects:
             if (m := re.match('(soln|solver)-plugin-(.+?)(?:-(.+))?$', s)):
                 cfgsect, ptype, name, suffix = m[0], m[1], m[2], m[3]
 
