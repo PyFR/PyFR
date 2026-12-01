@@ -9,7 +9,8 @@ from pyfr.dsl.rewriter import rename_vars
 from pyfr.exprs import NPEvalCodeGenerator, npeval
 from pyfr.mpiutil import get_comm_rank_root, mpi
 from pyfr.nputil import Quaternion
-from pyfr.plugins.mixins import SeriesWriterMixin
+from pyfr.plugins.common import OutputClock
+from pyfr.plugins.mixins import PublishMixin, SeriesWriterMixin
 from pyfr.plugins.soln.fluidforce import FluidForceIntegrator
 from pyfr.plugins.solver.base import BaseSolverPlugin
 from pyfr.util import ndrange, subclass_where
@@ -29,11 +30,17 @@ class BaseMotion:
         self.ndims = intg.system.ndims
         self.tol = tol
 
+        # Start with no history of how the accelerations are changing
+        self.fjerk, self.fajerk = np.zeros(self.ndims), np.zeros(3)
+
+        # Update on the first call, which also chooses the next interval
+        self.dt_ode = 0
+
     @property
     def rmat(self):
         return self.fquat.to_rotmat()
 
-    def externs(self):
+    def frame_params(self):
         return {}
 
     def should_advance(self, t):
@@ -200,15 +207,9 @@ class FreeMotion(BaseMotion):
         # Leave the accelerations for the first update to take from the forces
         self.faccel, self.falpha = np.zeros(ndims), np.zeros(3)
 
-        # Start with no history of how the accelerations are changing
-        self.fjerk, self.fajerk = np.zeros(ndims), np.zeros(3)
-
         # Bound the error in the state between updates
         self._atol = cfg.getfloat(cfgsect, 'atol', 0)
         self._rtol = cfg.getfloat(cfgsect, 'rtol', 0)
-
-        # Update on the first call, which also chooses the next interval
-        self.dt_ode = 0
 
         self.tode_last = intg.tcurr
 
@@ -218,8 +219,9 @@ class FreeMotion(BaseMotion):
         ndims = self.ndims
 
         # Refer to the state at the last update as runtime kernel arguments
-        kin = {k: Var(k) for k in self.externs()}
-        tau = parse_expr('t - frame_tode')
+        kin = {k: parse_expr(f'nirf_frame[{i}]')
+               for i, k in enumerate(self.frame_params())}
+        tau = _subst('t - T', {'T': kin['frame_tode']})
 
         def subs(c, **names):
             state = {k: kin[f'frame_{v}_{c}'] for k, v in names.items()}
@@ -255,7 +257,7 @@ class FreeMotion(BaseMotion):
                 psubs[f'P{i}'] = _subst('T*(W + T*(0.5*A + J*T/6.0))', s)
 
         # Rotate the orientation through those angles, to second order
-        psubs |= {f'R{i}{k}': parse_expr(f'nirf_R[{i}][{k}]')
+        psubs |= {f'R{i}{k}': kin[f'frame_rmat_{i}{k}']
                   for i, k in ndrange(ndims, ndims)}
         skew = [['0.0', '-P2', 'P1'], ['P2', '0.0', '-P0'],
                 ['-P1', 'P0', '0.0']]
@@ -313,7 +315,7 @@ class FreeMotion(BaseMotion):
         else:
             return Quaternion([1, 0, 0, 0])
 
-    def externs(self):
+    def frame_params(self):
         ndims = self.ndims
         rmat = self.rmat[:ndims, :ndims]
 
@@ -335,7 +337,8 @@ class FreeMotion(BaseMotion):
         ev |= {f'frame_{k}_{c}': v[i] for k, v in ang.items()
                for i, c in enumerate('xyz') if ndims == 3 or c == 'z'}
 
-        return ev
+        return ev | {f'frame_rmat_{i}{j}': rmat[i, j]
+                     for i, j in ndrange(ndims, ndims)}
 
     def should_advance(self, t):
         return t - self.tode_last >= self.dt_ode - self.tol
@@ -399,15 +402,16 @@ class FreeMotion(BaseMotion):
         self.tode_last = t
 
 
-class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
+class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
     name = 'nirf'
     systems = 'euler|navier-stokes'
     dimensions = '2|3'
 
     _sdata_dtype = np.dtype([
-        ('loc', 'f8', 3), ('velo', 'f8', 3), ('accel', 'f8', 3),
-        ('quat', 'f8', 4), ('omega', 'f8', 3), ('alpha', 'f8', 3),
-        ('tode_last', 'f8')
+        ('origin', 'f8', 3), ('loc', 'f8', 3), ('velo', 'f8', 3),
+        ('accel', 'f8', 3), ('jerk', 'f8', 3), ('quat', 'f8', 4),
+        ('omega', 'f8', 3), ('alpha', 'f8', 3), ('ajerk', 'f8', 3),
+        ('tode_last', 'f8'), ('dt_ode', 'f8')
     ])
 
     def __init__(self, intg, cfgsect):
@@ -434,11 +438,14 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
         intg.serialiser.register(self.sprefix,
                                  lambda: self._serialise_data(intg))
 
-        self._transform_bcs(intg)
+        externs = self._init_frame(intg)
+
+        self._transform_bcs(intg, externs)
 
         # Bind any runtime frame parameters to the kernels
-        if (names := list(m.externs())):
-            self._register_externs(intg, names)
+        for eles in intg.system.ele_map.values():
+            for name, (spec, value) in externs.items():
+                eles.set_external(name, spec, value=value)
 
         self._init_forces(intg)
 
@@ -468,10 +475,13 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
         m.floc = np.array(sdata['loc'][:ndims])
         m.fvelo = np.array(sdata['velo'][:ndims])
         m.faccel = np.array(sdata['accel'][:ndims])
+        m.fjerk = np.array(sdata['jerk'][:ndims])
         m.fquat = Quaternion(sdata['quat'])
         m.fomega = np.array(sdata['omega'])
         m.falpha = np.array(sdata['alpha'])
+        m.fajerk = np.array(sdata['ajerk'])
         m.tode_last = float(sdata['tode_last'])
+        m.dt_ode = float(sdata['dt_ode'])
 
     def _body_frame(self, kin, pos):
         ndims = self.ndims
@@ -526,23 +536,29 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
 
         return body_frame
 
-    def _transform_bcs(self, intg):
+    def _frame_vals(self):
+        return np.array([list(self.motion.frame_params().values())])
+
+    def _init_frame(self, intg):
+        vals = self._frame_vals()
+
+        # Hold any runtime frame parameters in a matrix the kernels share
+        if vals.size:
+            self._frame = intg.backend.matrix(vals.shape, initval=vals)
+            spec = f'in broadcast fpdtype_t[{vals.size}]'
+
+            return {'nirf_frame': (spec, self._frame)}
+        else:
+            self._frame = None
+
+            return {}
+
+    def _transform_bcs(self, intg, externs):
         pos = [parse_expr(f'ploc[{i}]') for i in range(self.ndims)]
         body_frame = self._body_frame(self.motion.kin, pos)
 
         # Offer the frame parameters as externs to the rewritten expressions
-        externs = {k: ('scalar fpdtype_t', None)
-                   for k in self.motion.externs()}
-        if externs:
-            self._nirf_R = intg.backend.matrix((3, 3),
-                                               initval=self.motion.rmat)
-            externs['nirf_R'] = ('in broadcast fpdtype_t[3][3]', self._nirf_R)
-
         intg.system.rewrite_bc_exprs(body_frame, externs)
-
-    def _update_extern_values(self):
-        self._extern_values = self.motion.externs()
-        self._nirf_R.set(self.motion.rmat)
 
     def _init_forces(self, intg):
         cfg, cfgsect = self.cfg, self.cfgsect
@@ -563,22 +579,26 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
 
         if self._has_output:
             if cfg.hasopt(cfgsect, 'dt-out'):
-                self.dt_out = cfg.getfloat(cfgsect, 'dt-out')
-                self.tout_last = intg.tcurr
+                dt_out = cfg.getfloat(cfgsect, 'dt-out')
 
                 # Register our output times with the integrator
-                intg.call_plugin_dt(intg.tcurr, self.dt_out)
+                self._clock = OutputClock(intg, dt_out, self.tol)
+
+                # Write the first record of a new run at its start
+                if not intg.isrestart:
+                    self._clock.tlast -= dt_out
             else:
-                self.dt_out = None
+                self._clock = None
                 self.nsteps_out = cfg.getint(cfgsect, 'nsteps-out', 1)
 
             # The root rank needs to open the output file
             _, rank, root = get_comm_rank_root()
             if rank == root:
-                self._init_series(intg, self._fields)
+                fields = self._state_fields + self._force_fields
+                self._init_series(intg, fields)
 
     @property
-    def _fields(self):
+    def _state_fields(self):
         comps = 'xyz'[:self.ndims]
         rcomps = 'z' if self.ndims == 2 else 'xyz'
 
@@ -586,7 +606,14 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
                   for c in rcomps]
         fields += [f'{k}_{c}' for k in ('loc', 'velo', 'accel') for c in comps]
 
-        return fields + [f'f{c}' for c in comps] + [f'm{c}' for c in rcomps]
+        return fields
+
+    @property
+    def _force_fields(self):
+        comps = 'xyz'[:self.ndims]
+        rcomps = 'z' if self.ndims == 2 else 'xyz'
+
+        return [f'f{c}' for c in comps] + [f'm{c}' for c in rcomps]
 
     def _transform_ics(self, intg):
         ndims, m = self.ndims, self.motion
@@ -621,19 +648,20 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
             forces = self._integrate_forces(intg) if m.needs_force else ()
             m.advance(t, *forces)
 
-            if self._extern_values:
-                self._update_extern_values()
-                self.bind_externs(intg)
+            # Pass the new frame parameters on to the kernels
+            if self._frame is not None:
+                self._frame.set(self._frame_vals())
+                intg.invalidate_rhs()
 
             self._tadv = t
 
     def _output_due(self, intg):
         if not self._has_output:
             return False
-        elif self.dt_out is None:
+        elif self._clock is None:
             return intg.nacptsteps % self.nsteps_out == 0
         else:
-            return intg.tcurr - self.tout_last >= self.dt_out - self.tol
+            return self._clock.due(intg.tcurr)
 
     def __call__(self, intg):
         due = self._output_due(intg)
@@ -641,21 +669,27 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
         # Bring the frame up to date whenever its state is to be written
         self._advance(intg, due)
 
+        _, rank, root = get_comm_rank_root()
+        m, nr = self.motion, 1 if self.ndims == 2 else 3
+        euler = m.fquat.to_euler()
+
+        state = [*euler[-nr:], *m.fomega[-nr:], *m.falpha[-nr:],
+                 *m.floc, *m.fvelo, *m.faccel]
+
+        # Publish the frame state for use by triggers
+        if rank == root:
+            self._publish(intg, **dict(zip(self._state_fields, state)))
+
         if due:
-            self.tout_last = intg.tcurr
+            # Advance the output clock to the most recent due time
+            if self._clock is not None:
+                self._clock.advance(intg.tcurr)
 
             force, moment = self._integrate_forces(intg)
 
-            _, rank, root = get_comm_rank_root()
+            # Lay the row out as angular state, linear state, then forces
             if rank == root:
-                m, nr = self.motion, len(moment)
-                euler = m.fquat.to_euler()
-
-                # Lay the row out as angular state, linear state, then forces
-                row = [*euler[-nr:], *m.fomega[-nr:], *m.falpha[-nr:],
-                       *m.floc, *m.fvelo, *m.faccel, *force, *moment]
-
-                self._write(intg.tcurr, row)
+                self._write(intg.tcurr, [*state, *force, *moment])
 
     def _serialise_data(self, intg):
         # Bring the frame up to date, as its state is about to be saved
@@ -664,7 +698,9 @@ class NIRFPlugin(SeriesWriterMixin, BaseSolverPlugin):
         m, pad = self.motion, (0, 3 - self.ndims)
 
         # Pad the linear vectors to three components for the saved state
-        lin = [np.pad(v, pad) for v in (m.floc, m.fvelo, m.faccel)]
-        sdata = (*lin, m.fquat.q, m.fomega, m.falpha, m.tode_last)
+        vecs = (self.origin, m.floc, m.fvelo, m.faccel, m.fjerk)
+        lin = [np.pad(v, pad) for v in vecs]
+        sdata = (*lin, m.fquat.q, m.fomega, m.falpha, m.fajerk, m.tode_last,
+                 m.dt_ode)
 
         return np.void(sdata, dtype=self._sdata_dtype)

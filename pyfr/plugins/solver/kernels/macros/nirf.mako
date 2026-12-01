@@ -3,12 +3,7 @@
 <% cyc = [(1, 2), (2, 0), (0, 1)][:ndims] %>
 
 <%pyfr:macro name='nirf_source' params='t, u, ploc, src'
-             externs='frame_omega_x, frame_omega_y, frame_omega_z,
-                      frame_alpha_x, frame_alpha_y, frame_alpha_z,
-                      frame_ajerk_x, frame_ajerk_y, frame_ajerk_z,
-                      frame_baccel_x, frame_baccel_y, frame_baccel_z,
-                      frame_bjerk_x, frame_bjerk_y, frame_bjerk_z,
-                      frame_tode'>
+             externs='nirf_frame'>
     fpdtype_t omega[] = ${pyfr.carray(frame_omega)};
     fpdtype_t alpha[] = ${pyfr.carray(frame_alpha)};
     fpdtype_t r[3] = {}, v[3] = {}, oxr[3] = {}, f[${ndims}];

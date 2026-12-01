@@ -49,6 +49,17 @@ Common options
 
     ``(x, y, [z])``
 
+#. ``publish-as`` --- expose the frame state under a name for use by
+   triggers (defaults to ``nirf``):
+
+    *string*
+
+    Published fields: ``rot_z``, ``omega_z`` and ``omega_dot_z`` (the
+    rotation angle, angular velocity and angular acceleration, with
+    the *x* and *y* components too in 3D), and ``loc_x``, ``velo_x``
+    and ``accel_x`` (the frame position, velocity and acceleration,
+    likewise for *y* and, in 3D, *z*).
+
 Prescribed motion
 =================
 
@@ -91,10 +102,8 @@ velocity and acceleration of the frame are held in lab axes and its
 angular velocity and acceleration in body axes, with ``centre-of-rot``
 taken to be the centre of mass.  A new run takes its initial
 accelerations from the forces on the initial solution.  A restart
-continues from the accelerations stored in the solution file, which
-for a ``prescribed`` run are those of the prescribed motion; the rate
-at which they were changing is not stored, so they are held constant
-until the first update of the restart.
+continues from the state stored in the solution file, which for a
+``prescribed`` run holds the accelerations of the prescribed motion.
 
 #. ``mass`` --- body mass:
 
