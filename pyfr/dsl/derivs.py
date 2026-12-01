@@ -38,10 +38,10 @@ def _dfabs(x):
     return call('copysign', [Float(1.0), x])
 
 
-_dfmin = (lambda x, y: Ternary(Binary('<=', x, y), Int(1), Int(0)),
-          lambda x, y: Ternary(Binary('<=', x, y), Int(0), Int(1)))
-_dfmax = (lambda x, y: Ternary(Binary('<', x, y), Int(0), Int(1)),
-          lambda x, y: Ternary(Binary('<', x, y), Int(1), Int(0)))
+_dfmin = (lambda x, y: Ternary(Binary('<=', x, y), Float(1.0), Float(0.0)),
+          lambda x, y: Ternary(Binary('<=', x, y), Float(0.0), Float(1.0)))
+_dfmax = (lambda x, y: Ternary(Binary('<', x, y), Float(0.0), Float(1.0)),
+          lambda x, y: Ternary(Binary('<', x, y), Float(1.0), Float(0.0)))
 
 
 class Differentiator:
@@ -70,7 +70,7 @@ class Differentiator:
         'cbrt': lambda x: _recip(Binary('*', Int(3), _sq(call('cbrt', [x])))),
         'erf': _derf,
         'erfc': lambda x: Unary('-', _derf(x)),
-        'fabs': _dfabs, 'abs': _dfabs,
+        'abs': _dfabs,
         'sign': lambda x: Int(0)
     }
 
@@ -82,8 +82,7 @@ class Differentiator:
                   lambda x, y: Binary('/', y, call('hypot', [x, y]))),
         'copysign': (lambda x, y: Binary('*', _dfabs(x), _dfabs(y)),
                      lambda x, y: Int(0)),
-        'fmin': _dfmin, 'min': _dfmin,
-        'fmax': _dfmax, 'max': _dfmax
+        'min': _dfmin, 'max': _dfmax
     }
 
     def __init__(self, inputs, dependent_vars, dependent_arrays, tangent):

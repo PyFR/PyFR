@@ -298,6 +298,8 @@ class Simplifier(Transformer):
                 return self._simplify_div(expr)
             case Binary('**', _, _):
                 return self._simplify_pow(expr)
+            case Ternary(_, texpr, fexpr) if texpr == fexpr:
+                return texpr
             case _:
                 return expr
 

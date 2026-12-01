@@ -166,7 +166,7 @@ class BaseAdvectionBCInters(ShockCapturingMixin, BaseInters):
 
         subs = cfg.items('constants')
         subs |= dict(x='ploc[0]', y='ploc[1]', z='ploc[2]')
-        subs |= dict(abs='fabs', pi=str(math.pi))
+        subs['pi'] = str(math.pi)
 
         exprs = {}
         for k in opts:

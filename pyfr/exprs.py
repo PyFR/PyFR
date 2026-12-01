@@ -3,6 +3,9 @@ import re
 
 import numpy as np
 
+from pyfr.dsl.codegen import CodeGenerator
+from pyfr.dsl.nodes import Ternary
+
 
 _npeval_syms = {
     '__builtins__': {},
@@ -12,8 +15,21 @@ _npeval_syms = {
     'tan': np.tan, 'atan': np.arctan, 'atan2': np.arctan2,
     'abs': np.abs, 'pow': np.power, 'sqrt': np.sqrt, 'cbrt': np.cbrt,
     'tanh': np.tanh, 'pi': np.pi,
-    'max': np.maximum, 'min': np.minimum
+    'max': np.maximum, 'min': np.minimum,
+    'copysign': np.copysign, 'where': np.where
 }
+
+
+class NPEvalCodeGenerator(CodeGenerator):
+    def _generate_expr(self, expr):
+        match expr:
+            # Select between the branches of a conditional point by point
+            case Ternary(cond, true, false):
+                args = [self._generate_subexpr(a) for a in (cond, true, false)]
+
+                return f'where({', '.join(args)})'
+            case _:
+                return super()._generate_expr(expr)
 
 
 def expr_vars(expr):
@@ -28,7 +44,7 @@ def npeval(expr, locals):
         raise ValueError('Direct exponentiation is not supported; use pow')
 
     # Ensure the expression does not contain invalid characters
-    if not re.match(r'[A-Za-z0-9_ \t\n\r.,+\-*/%()]+$', expr):
+    if not re.match(r'([A-Za-z0-9_ \t\n\r.,+\-*/%()]|[<>]=?)+$', expr):
         raise ValueError('Invalid characters in expression')
 
     # Disallow access to object attributes
