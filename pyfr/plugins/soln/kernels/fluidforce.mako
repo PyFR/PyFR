@@ -7,6 +7,7 @@
               m0='in broadcast fpdtype_t[${str(nfpts)}][${str(nupts)}]'
               wnorms='in fpdtype_t[${str(nfpts)}][${str(ndims)}]'
               rfpts='in fpdtype_t[${str(nfpts)}][${str(ndims)}]'
+              mu='scalar fpdtype_t'
               pf='out fpdtype_t[${str(nout)}]'>
     fpdtype_t pf_acc[${nout}] = {};
 
@@ -78,10 +79,10 @@
         fpdtype_t cpT = ${c['gamma']}*(invrho*ufpt[${nvars - 1}]
                       - 0.5*(${pyfr.dot('vel{i}', i=ndims)}));
         fpdtype_t Trat = ${1.0/c['cpTref']}*cpT;
-        fpdtype_t mu_c = ${c['mu']*(c['cpTref'] + c['cpTs'])}*Trat*sqrt(Trat)
+        fpdtype_t mu_c = mu*${c['cpTref'] + c['cpTs']}*Trat**1.5
                        / (cpT + ${c['cpTs']});
     % else:
-        fpdtype_t mu_c = ${c['mu']};
+        fpdtype_t mu_c = mu;
     % endif
 
         // Divergence of velocity

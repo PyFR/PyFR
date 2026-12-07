@@ -213,7 +213,7 @@ class FluidForcePlugin(PublishMixin, SeriesWriterMixin, BackendMixin,
             kerns.append(self.backend.pointwise.fluidforce(
                 tplargs=tplargs, dims=[len(eidxs)], u=u, gradu=gradu,
                 m0=ef['m0'], wnorms=ef['wnorms'], rfpts=ef['rfpts'],
-                pf=ef['pf']
+                mu=self._constants.get('mu'), pf=ef['pf']
             ))
 
         return kerns

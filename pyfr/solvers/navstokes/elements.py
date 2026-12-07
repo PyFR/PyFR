@@ -52,6 +52,10 @@ class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
             'visc_corr': visc_corr
         }
 
+        # Pass the viscosity as a kernel argument
+        extrns = {'mu': 'scalar fpdtype_t'}
+        mu = tplargs['c']['mu']
+
         # Helpers
         r, s = self.mesh_regions, self._slice_mat
 
@@ -87,31 +91,23 @@ class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
                     # Take the gradients to physical space within the kernel
                     kw |= self.grad_metrics(rgn)[1]
             else:
-                kw['u'] = s(self._scal_qpts, rgn)
                 kw['f'] = s(self._vect_qpts, rgn)
 
             disf.append((ktype, r[rgn], rgn, kw))
 
-        if has_uin:
-            def disf_k(uin):
-                sc = self.shock_capturing
-                return self._make_sliced_kernel(
-                    self._be.kernel(
-                        'tflux', tplargs=tplargs | sc.tplargs | {'ktype': kt},
-                        dims=[npts, n], u=s(self.scal_upts[uin], rgn),
-                        **kw, **sc.flux_args(self, rgn, pts)
-                    )
-                    for kt, n, rgn, kw in disf
+        def disf_k(u):
+            sc = self.shock_capturing
+            return self._make_sliced_kernel(
+                self._be.kernel(
+                    'tflux', tplargs=tplargs | sc.tplargs | {'ktype': kt},
+                    dims=[npts, n], u=s(u, rgn), extrns=extrns, mu=mu, **kw,
+                    **sc.flux_args(self, rgn, pts)
                 )
-        else:
-            def disf_k():
-                sc = self.shock_capturing
-                return self._make_sliced_kernel(
-                    self._be.kernel(
-                        'tflux', tplargs=tplargs | sc.tplargs | {'ktype': kt},
-                        dims=[npts, n], **kw, **sc.flux_args(self, rgn, pts)
-                    )
-                    for kt, n, rgn, kw in disf
-                )
+                for kt, n, rgn, kw in disf
+            )
 
-        self.kernels[kname] = disf_k
+        # Take the solution from the bank or the quadrature points
+        if has_uin:
+            self.kernels[kname] = lambda uin: disf_k(self.scal_upts[uin])
+        else:
+            self.kernels[kname] = lambda: disf_k(self._scal_qpts)

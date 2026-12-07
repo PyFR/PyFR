@@ -228,31 +228,23 @@ class EulerElements(BaseFluidElements, BaseAdvectionElements):
             if has_uin:
                 kw['f'] = s(self._vect_upts, rgn)
             else:
-                kw['u'] = s(self._scal_qpts, rgn)
                 kw['f'] = s(self._vect_qpts, rgn)
 
             disf.append((r[rgn], rgn, fkt, kw))
 
-        if has_uin:
-            def disf_k(uin):
-                sc = self.shock_capturing
-                return self._make_sliced_kernel(
-                    self._be.kernel(
-                        'tflux', tplargs=tplargs | sc.tplargs | {'ktype': fkt},
-                        dims=[npts, n], u=s(self.scal_upts[uin], rgn),
-                        **kw, **sc.flux_args(self, rgn, pts)
-                    )
-                    for n, rgn, fkt, kw in disf
+        def disf_k(u):
+            sc = self.shock_capturing
+            return self._make_sliced_kernel(
+                self._be.kernel(
+                    'tflux', tplargs=tplargs | sc.tplargs | {'ktype': fkt},
+                    dims=[npts, n], u=s(u, rgn), **kw,
+                    **sc.flux_args(self, rgn, pts)
                 )
-        else:
-            def disf_k():
-                sc = self.shock_capturing
-                return self._make_sliced_kernel(
-                    self._be.kernel(
-                        'tflux', tplargs=tplargs | sc.tplargs | {'ktype': fkt},
-                        dims=[npts, n], **kw, **sc.flux_args(self, rgn, pts)
-                    )
-                    for n, rgn, fkt, kw in disf
-                )
+                for n, rgn, fkt, kw in disf
+            )
 
-        self.kernels['disf'] = disf_k
+        # Take the solution from the bank or the quadrature points
+        if has_uin:
+            self.kernels['disf'] = lambda uin: disf_k(self.scal_upts[uin])
+        else:
+            self.kernels['disf'] = lambda: disf_k(self._scal_qpts)
