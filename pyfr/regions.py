@@ -86,7 +86,7 @@ class BaseRegion:
     def _mask(self, spts, centroids):
         pass
 
-    def surface_faces(self, mesh, exclbcs=[]):
+    def surface_faces(self, mesh, exclbcs=()):
         comm, rank, root = get_comm_rank_root()
 
         # Build a face set assuming all interior faces are on the surface

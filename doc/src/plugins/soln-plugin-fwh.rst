@@ -40,9 +40,12 @@ employed as an approximation.
 #. ``surface`` --- a region the surface of which is sampled for the
    FWH solver; either a boundary as ``bc/name``, a brace enumeration
    of boundaries as ``bc/{a, b}``, or a combination of the geometric
-   shapes specified in :ref:`user_guide:regions`:
+   shapes specified in :ref:`user_guide:regions`.  Geometric and tag
+   regions sample interior fluid faces only, excluding mesh boundaries
+   so closed permeable surfaces must lie strictly inside the fluid
+   domain and extending past a boundary leaves that side open:
 
-   ``bc/name`` | ``shape(args, ...)``
+   ``bc/name`` | ``tag/name`` | ``shape(args, ...)``
 
 #. ``quad-deg`` --- degree of surface quadrature rule:
 

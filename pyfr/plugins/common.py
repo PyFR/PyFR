@@ -98,14 +98,14 @@ def region_data(cfg, cfgsect, mesh, *, rtype=None):
                 if len(eidxs)}
 
 
-def surface_data(cfg, cfgsect, mesh):
+def surface_data(cfg, cfgsect, mesh, exclbcs=()):
     surf = cfg.get(cfgsect, 'surface')
 
     comm, rank, root = get_comm_rank_root()
 
     # Parse the surface expression and obtain the element set
     rgn = parse_region_expr(surf, mesh.raw.get('regions'))
-    eset = rgn.surface_faces(mesh)
+    eset = rgn.surface_faces(mesh, exclbcs=exclbcs)
 
     # Ensure the surface is not empty
     if not comm.reduce(bool(eset), op=mpi.LOR, root=root) and rank == root:

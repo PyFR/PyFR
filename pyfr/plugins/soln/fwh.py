@@ -105,14 +105,6 @@ class FWHPlugin(SeriesWriterMixin, SurfaceRegionMixin, BaseSolnPlugin):
 
         qinf['M'] = np.array([qinf[k] / qinf['c'] for k in 'uvw'[:self.ndims]])
 
-        # Initialise surface data
-        ele_map = intg.system.ele_map
-        self.emap = {k: i for i, k in enumerate(ele_map)}
-        con, _ = self._surf_region(intg)
-
-        self.fwh_int = FWHIntegrator(self.cfg, cfgsect, self.ndims, obsv_pts,
-                                     qinf, ele_map, con)
-
         # Solid boundary surfaces require the wall boundary treatment
         sname = self.cfg.get(cfgsect, 'surface')
         if sname.startswith('bc/'):
@@ -126,8 +118,18 @@ class FWHPlugin(SeriesWriterMixin, SurfaceRegionMixin, BaseSolnPlugin):
                                  f'types: {sorted(bctypes)}')
 
             self.bctype = first(bctypes)
+            exclbcs = ()
         else:
             self.bctype = None
+            exclbcs = intg.system.mesh.bcon.keys()
+
+        # Initialise surface data
+        ele_map = intg.system.ele_map
+        self.emap = {k: i for i, k in enumerate(ele_map)}
+        con, _ = self._surf_region(intg, exclbcs=exclbcs)
+
+        self.fwh_int = FWHIntegrator(self.cfg, cfgsect, self.ndims, obsv_pts,
+                                     qinf, ele_map, con)
 
     def _enforce_noslip_bc(self, pris):
         vmag = np.sum(pris[self._vidx]**2, axis=0)

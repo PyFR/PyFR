@@ -158,8 +158,9 @@ class RegionMixin:
 
 
 class SurfaceRegionMixin:
-    def _surf_region(self, intg):
-        con = surface_data(intg.cfg, self.cfgsect, intg.system.mesh)
+    def _surf_region(self, intg, exclbcs=()):
+        con = surface_data(intg.cfg, self.cfgsect, intg.system.mesh,
+                           exclbcs=exclbcs)
 
         # Generate the appropriate metadata arrays
         ele_surface_data = {}
