@@ -56,14 +56,15 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
         # Figure out the shape of each element type in our region
         ershapes = {etype: (nfields, emap[etype].nupts) for etype in erdata}
 
+        # Asynchronous output options
+        timeout = self.cfg.getfloat(cfgsect, 'async-timeout', 60)
+
         # Construct the file writer
         self._writer = NativeWriter.from_integrator(
-            intg, basedir, basename, 'tavg', fpdtype=self.fpdtype
+            intg, basedir, basename, 'tavg', fpdtype=self.fpdtype,
+            timeout=timeout
         )
         self._writer.set_shapes_eidxs(ershapes, erdata, self.field_groups)
-
-        # Asynchronous output options
-        self._async_timeout = self.cfg.getfloat(cfgsect, 'async-timeout', 60)
 
         # Determine if gradients are required
         self._has_grads = any(re.search(r'\bgrad_.+?_[xyz]\b', ex)
@@ -270,8 +271,8 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
         )
 
         # Write out the file
-        self._writer.write(data, intg.tcurr, metadata, self._async_timeout,
-                           callback)
+        self._writer.write(data, metadata, callback,
+                           path_args={'t': intg.tcurr})
 
         # Reset the accumulators
         if self.mode == 'windowed':
@@ -285,7 +286,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
 
         self._fetch_accumulators()
         data, metadata = self._prepare_data(intg)
-        self._writer.write(data, intg.tcurr, metadata, self._async_timeout)
+        self._writer.write(data, metadata, path_args={'t': intg.tcurr})
 
     def __call__(self, intg):
         self._writer.probe()

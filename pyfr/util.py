@@ -4,9 +4,11 @@ import gc
 import hashlib
 import itertools as it
 import os
+from pathlib import Path
 import pickle
 import re
 import shutil
+import string
 import sys
 
 from pyfr.ctypesutil import get_libc_function
@@ -253,25 +255,66 @@ class CSVStream:
             self.outf.flush()
 
 
-def file_path_gen(basedir, basename, restore=False, extn=''):
-    def g():
-        ns = 0
+class FilePathGen:
+    _fmt = string.Formatter()
+
+    def __init__(self, basedir, basename, restore=False, extn=''):
+        self.basedir = Path(basedir)
+        self.basename = basename
+        self.extn = '' if basename.endswith(extn) else extn
+
+        self._tokens = list(self._fmt.parse(basename))
+        self.fields = {f for _, f, _, _ in self._tokens if f}
+        self._ns = {}
 
         # See if the basename appears to depend on {n}
-        if restore and re.search('{n[^}]*}', basename):
-            # Quote and substitute; extn is added by the consumer at write
-            bn = re.escape(basename + extn)
-            bn = re.sub(r'\\{n[^}]*\\}', r'(\\s*\\d+\\s*)', bn)
-            bn = re.sub(r'\\{t[^}]*\\}', r'(?:.*?)', bn) + '$'
-            for f in os.listdir(basedir):
-                if (m := re.match(bn, f)):
-                    ns = max(ns, int(m[1]) + 1)
+        if restore and 'n' in self.fields:
+            self._files = os.listdir(self.basedir)
+        else:
+            self._files = []
 
-        t = yield
+    def _eval_group(self, group):
+        gvals = {}
+        for _, f, s, c in self._tokens:
+            if f in group:
+                v = self._fmt.convert_field(group[f], c)
+                gvals[f, s, c] = self._fmt.format_field(v, s)
 
-        for n in it.count(ns):
-            t = yield basedir / basename.format(t=t, n=n)
+        return gvals
 
-    gen = g()
-    next(gen)
-    return gen
+    def _restore_n(self, gvals):
+        # Build a regex matching existing files for this group
+        parts = []
+        for lit, f, s, c in self._tokens:
+            parts.append(re.escape(lit))
+            if f == 'n':
+                parts.append(r'(\s*\d+\s*)')
+            elif (f, s, c) in gvals:
+                parts.append(re.escape(gvals[f, s, c]))
+            elif f:
+                parts.append(r'(?:.*?)')
+
+        pat = ''.join(parts) + re.escape(self.extn)
+
+        # Find the next unused counter value among matching files
+        ns = 0
+        for f in self._files:
+            if (m := re.fullmatch(pat, f)):
+                ns = max(ns, int(m[1]) + 1)
+
+        return ns
+
+    def __call__(self, group={}, /, **kwargs):
+        # Supply a per-group counter when the basename uses {n}
+        if 'n' in self.fields:
+            gvals = self._eval_group(group)
+            gkey = tuple(gvals.items())
+
+            # Look up or restore the output counter for this group
+            if (n := self._ns.get(gkey)) is None:
+                n = self._restore_n(gvals) if self._files else 0
+
+            kwargs['n'] = n
+            self._ns[gkey] = n + 1
+
+        return self.basedir / self.basename.format(**group, **kwargs)

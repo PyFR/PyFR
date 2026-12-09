@@ -54,14 +54,15 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
         # Figure out the shape of each element type in our region
         ershapes = {etype: (self.nvars, emap[etype].nupts) for etype in erdata}
 
+        # Asynchronous output options
+        timeout = self.cfg.getfloat(cfgsect, 'async-timeout', 60)
+
         # Construct the solution writer
-        self._writer = NativeWriter.from_integrator(intg, basedir, basename,
-                                                    'soln')
+        self._writer = NativeWriter.from_integrator(
+            intg, basedir, basename, 'soln', timeout=timeout
+        )
         self._writer.set_shapes_eidxs(ershapes, erdata, field_groups,
                                       self._aux_fields)
-
-        # Asynchronous output options
-        self._async_timeout = self.cfg.getfloat(cfgsect, 'async-timeout', 60)
 
         # Output data type
         self.fpdtype = intg.backend.fpdtype
@@ -109,7 +110,7 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
         return metadata
 
     def _prepare_data(self, intg):
-        data, aux = {}, {}
+        data = {}
 
         soln = intg.soln
         grad_soln = intg.grad_soln if self._write_grads else None
@@ -117,28 +118,30 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
 
         for idx, etype, rgn in self._ele_regions:
             # Solution data (neles, nvars, nupts)
-            d = {'soln': soln[idx][..., rgn].T.astype(self.fpdtype)}
+            s = soln[idx][..., rgn].T
+            d = {'soln': s.astype(self.fpdtype, copy=False)}
 
             # Gradient data (neles, nvars, ndims, nupts)
             if self._write_grads:
                 g = grad_soln[idx][..., rgn].transpose(3, 2, 0, 1)
-                d['grad'] = g.astype(self.fpdtype)
+                d['grad'] = g.astype(self.fpdtype, copy=False)
 
             # Residual data (neles, nvars, nupts)
             if self._write_resid:
-                d['resid'] = dt_soln[idx][..., rgn].T.astype(self.fpdtype)
-
-            data[etype] = d
+                r = dt_soln[idx][..., rgn].T
+                d['resid'] = r.astype(self.fpdtype, copy=False)
 
             # Extract auxiliary field data
             if etype in self._aux_getters:
-                aux[etype] = {name: getter()[rgn]
-                              for name, getter in self._aux_getters[etype]}
+                d['aux'] = {name: getter()[rgn]
+                            for name, getter in self._aux_getters[etype]}
 
-        return data, aux
+            data[etype] = d
+
+        return data
 
     def _do_write(self, intg):
-        data, aux = self._prepare_data(intg)
+        data = self._prepare_data(intg)
         metadata = self._prepare_metadata(intg)
 
         # Prepare a callback to kick off any postactions
@@ -146,8 +149,8 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
                 intg=intg, mesh=intg.system.mesh.fname, soln=fname, t=t
         )
 
-        self._writer.write(data, intg.tcurr, metadata, self._async_timeout,
-                           callback, aux)
+        self._writer.write(data, metadata, callback,
+                           path_args={'t': intg.tcurr})
 
     def __call__(self, intg):
         self._writer.probe()

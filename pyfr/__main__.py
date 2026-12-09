@@ -625,8 +625,7 @@ def process_resample(args):
                               tpath.name, 'soln')
         writer.set_shapes_eidxs(tshapes, treader.mesh.eidxs,
                                 {'soln': ssoln.fields})
-        writer.write({k: {'soln': v} for k, v in tsoln.items()},
-                     None, metadata)
+        writer.write({k: {'soln': v} for k, v in tsoln.items()}, metadata)
 
 
 def _process_common(args, soln, cfg):

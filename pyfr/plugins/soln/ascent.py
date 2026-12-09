@@ -16,7 +16,7 @@ from pyfr.plugins.soln.base import BaseSolnPlugin
 from pyfr.readers.native import group_names
 from pyfr.shapes import BaseShape, apply_op, proj_pts
 from pyfr.subdiv import get_subdiv
-from pyfr.util import (file_path_gen, first, paren_depths,
+from pyfr.util import (FilePathGen, first, paren_depths,
                        subclass_where)
 
 
@@ -772,6 +772,8 @@ class AscentRenderer:
         return out
 
     def _render_options(self, path, opts):
+        _, rank, root = get_comm_rank_root()
+
         for k, v in opts.items():
             if k in ('image-name', 'image-prefix'):
                 continue
@@ -779,9 +781,10 @@ class AscentRenderer:
             self.scenes[f'{path}/{_bp_key(k)}'] = v
 
         if (name := opts.get('image-name')) is not None:
-            gen = file_path_gen(self.basedir, name, self.isrestart,
-                                extn='.png')
-            self._image_paths.append((f'scenes/{path}/image_name', gen))
+            if rank == root:
+                gen = FilePathGen(self.basedir, name, self.isrestart,
+                                  extn='.png')
+                self._image_paths.append((f'scenes/{path}/image_name', gen))
         elif (prefix := opts.get('image-prefix')) is not None:
             self.scenes[f'{path}/image_prefix'] = f'{self.basedir}/{prefix}'
         else:
@@ -789,11 +792,17 @@ class AscentRenderer:
                            'image-prefix')
 
     def render(self, adapter):
-        comm, _, _ = get_comm_rank_root()
+        comm, rank, root = get_comm_rank_root()
 
         # Set file names
-        for path, gen in self._image_paths:
-            self._add_scene[path] = str(gen.send(adapter.tcurr))
+        if rank == root:
+            names = [(p, str(g(t=adapter.tcurr)))
+                     for p, g in self._image_paths]
+        else:
+            names = None
+
+        for path, name in comm.bcast(names, root=root):
+            self._add_scene[path] = name
 
         # Set field expressions; publish per source
         fields = self._evaluate_exprs(adapter)

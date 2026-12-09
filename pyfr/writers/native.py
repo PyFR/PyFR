@@ -17,7 +17,7 @@ from pyfr.mpiutil import (Gatherer, autofree, first_coll, get_comm_rank_root,
                           mpi, scal_coll)
 from pyfr.quadrules import get_quadrule
 from pyfr.shapes import BaseShape
-from pyfr.util import file_path_gen, first, mv, pwrite_all, subclass_where
+from pyfr.util import FilePathGen, first, mv, pwrite_all, subclass_where
 
 
 class NativeWriter:
@@ -31,13 +31,14 @@ class NativeWriter:
     _lock = threading.Lock()
 
     def __init__(self, mesh, cfg, fpdtype, basedir, basename, prefix, *,
-                 extn='.pyfrs', isrestart=False):
+                 extn='.pyfrs', isrestart=False, timeout=0):
         comm, rank, root = get_comm_rank_root()
 
         self.cfg = cfg
         self.ndims = mesh.ndims
         self.prefix = prefix
         self.fpdtype = fpdtype
+        self.timeout = timeout
 
         # Compute global element counts
         counts = np.array([len(mesh.eidxs.get(et, [])) for et in mesh.etypes])
@@ -49,7 +50,8 @@ class NativeWriter:
             basename += extn
 
         # Output counter (incremented each time write() is called)
-        self.fgen = file_path_gen(basedir, basename, isrestart)
+        if rank == root:
+            self.fgen = FilePathGen(basedir, basename, isrestart)
 
         # Temporary file name
         if rank == root:
@@ -81,11 +83,11 @@ class NativeWriter:
 
     @staticmethod
     def from_integrator(intg, basedir, basename, prefix, *, extn='.pyfrs',
-                        fpdtype=None):
+                        fpdtype=None, timeout=0):
         _ftype = fpdtype or intg.backend.fpdtype
         return NativeWriter(intg.system.mesh, intg.cfg, _ftype, basedir,
                             basename, prefix, extn=extn,
-                            isrestart=intg.isrestart)
+                            isrestart=intg.isrestart, timeout=timeout)
 
     @staticmethod
     def _get_fstype(basedir):
@@ -211,12 +213,15 @@ class NativeWriter:
             self._awriter.wait()
             self._awriter = None
 
-    def _pack_element_data(self, data, aux, dtype, rank):
-        neles = len(first(data.values()))
+    def _pack_element_data(self, data, dtype, rank):
+        aux = data.get('aux', {})
+        groups = {k: v for k, v in data.items() if k != 'aux'}
+
+        neles = len(first(groups.values()))
         arr = np.empty(neles, dtype=dtype)
 
         # Data field groups
-        for gname, gdata in data.items():
+        for gname, gdata in groups.items():
             for fname, fdata in zip(dtype[gname].names, gdata.swapaxes(0, 1)):
                 arr[gname][fname] = fdata
 
@@ -227,10 +232,10 @@ class NativeWriter:
 
         return arr
 
-    def write(self, data, tcurr, metadata=None, timeout=0, callback=None,
-              aux=None):
-        async_ = bool(timeout)
-        _, rank, root = get_comm_rank_root()
+    def write(self, data, metadata=None, callback=None, *, path_args={},
+              path_group={}):
+        async_ = bool(self.timeout)
+        comm, rank, root = get_comm_rank_root()
 
         # Wait for any existing write operations to finish
         if self._awriter is not None:
@@ -248,14 +253,17 @@ class NativeWriter:
                 if isinstance(v, str):
                     metadata[k] = np.array(v, dtype='S')
 
+        # Determine the final output path
+        path = self.fgen(path_group, **path_args) if rank == root else None
+        path = comm.bcast(path, root=root)
+
         # Pack and gather the solution data into contiguous arrays
         futures = {}
         for ek, (_, _, etype, dtype, *_) in self._einfo.items():
             soln = data.get(etype)
 
             if soln is not None:
-                eaux = aux.get(etype, {}) if aux else {}
-                arr = self._pack_element_data(soln, eaux, dtype, rank)
+                arr = self._pack_element_data(soln, dtype, rank)
             else:
                 arr = np.empty(0, dtype=dtype)
 
@@ -277,9 +285,6 @@ class NativeWriter:
         else:
             wfn()
 
-        # Determine the final output path
-        path = self.fgen.send(tcurr)
-
         def oncomplete():
             # Have the root rank move it into place
             if rank == root:
@@ -290,7 +295,7 @@ class NativeWriter:
                 callback(path)
 
         if async_:
-            self._awriter = _AsyncCompleter(th, timeout, oncomplete)
+            self._awriter = _AsyncCompleter(th, self.timeout, oncomplete)
         else:
             oncomplete()
 
