@@ -101,7 +101,6 @@ class FWHPlugin(SeriesWriterMixin, SurfaceRegionMixin, BaseSolnPlugin):
 
         gamma = self.consts['gamma']
         qinf['c'] = (gamma * qinf['p'] / qinf['rho'])**0.5
-        self._ridx = privars.index('rho')
 
         qinf['M'] = np.array([qinf[k] / qinf['c'] for k in 'uvw'[:self.ndims]])
 
@@ -109,18 +108,24 @@ class FWHPlugin(SeriesWriterMixin, SurfaceRegionMixin, BaseSolnPlugin):
         sname = self.cfg.get(cfgsect, 'surface')
         if sname.startswith('bc/'):
             bcsects = intg.system.mesh.bc_sections(self.cfg)
-            bctypes = {self.cfg.get(bcsects[b], 'type')
-                       for b in expand_braces(sname[3:])}
+            bnames = set(expand_braces(sname[3:]))
+
+            if missing := sorted(bnames - bcsects.keys()):
+                raise ValueError(f'Surface {sname} references invalid '
+                                 f'boundaries: {missing}')
+
+            bctypes = {self.cfg.get(bcsects[b], 'type') for b in bnames}
+            is_wall = {'wall' in t for t in bctypes}
 
             # Check for malformed boundary groups
-            if len(bctypes) > 1:
-                raise ValueError(f'Surface {sname} spans mixed boundary '
-                                 f'types: {sorted(bctypes)}')
+            if len(is_wall) > 1:
+                raise ValueError(f'Surface {sname} mixes wall and '
+                                 f'non-wall boundaries: {sorted(bctypes)}')
 
-            self.bctype = first(bctypes)
+            self._is_wall = first(is_wall)
             exclbcs = ()
         else:
-            self.bctype = None
+            self._is_wall = False
             exclbcs = intg.system.mesh.bcon.keys()
 
         # Initialise surface data
@@ -131,17 +136,20 @@ class FWHPlugin(SeriesWriterMixin, SurfaceRegionMixin, BaseSolnPlugin):
         self.fwh_int = FWHIntegrator(self.cfg, cfgsect, self.ndims, obsv_pts,
                                      qinf, ele_map, con)
 
-    def _enforce_noslip_bc(self, pris):
-        vmag = np.sum(pris[self._vidx]**2, axis=0)
-        pris[self._vidx] = 0
-        rho = pris[self._ridx]
-
-        # Apply no-slip
-        pris[self._pidx] += 0.5*(self.consts['gamma'] - 1)*rho*vmag
+        # Precompute the steady monopole offset on stationary walls
+        self._o_base = np.zeros(self.nobvs)
+        if self._is_wall:
+            d_inf = qinf['rho']
+            uinf = self.uinf.reshape(-1)
+            for param in self.fwh_int.surf.values():
+                r_u = param.r_star_inv**2*(param.r_star_tilde_vec @ uinf)
+                self._o_base -= d_inf*(uinf @ param.nda) @ r_u
 
     def _fwh_solve(self, intg):
-        o_vals = np.zeros(self.nobvs)
+        o_vals = self._o_base.copy()
         ci = 1 / self.fwh_int.qinf['c']
+        d_inf = self.fwh_int.qinf['rho']
+        p_inf = self.fwh_int.qinf['p']
 
         # Query dt_soln to prevent MPI deadlock
         dt_soln = intg.dt_soln
@@ -157,41 +165,44 @@ class FWHPlugin(SeriesWriterMixin, SurfaceRegionMixin, BaseSolnPlugin):
             pris = self.elementscls.con_to_pri(s, self.cfg)
             pris = np.reshape(pris, (self.nvars, -1))
 
-            if str(self.bctype).startswith('no-slp'):
-                self._enforce_noslip_bc(pris)
-
-            p = pris[self._pidx] - self.fwh_int.qinf['p']
-            u = pris[self._vidx] - self.uinf
-            d_inf = self.fwh_int.qinf['rho']
-            d_tot = d_inf + p*ci**2
-
-            mom = d_tot*(u + self.uinf)
-            drift = -d_inf*self.uinf
-
             # Time derivatives
             pris_t = self.elementscls.diff_con_to_pri(s, s_t, self.cfg)
             pris_t = np.reshape(pris_t, (self.nvars, -1))
 
-            u_t = pris_t[self._vidx]
+            p = pris[self._pidx] - p_inf
             p_t = pris_t[self._pidx]
 
-            d_tot_t = p_t / self.fwh_int.qinf['c']**2
-            mom_t = d_tot_t*(u + self.uinf) + d_tot*u_t
-            mom_t_n = np.sum(param.nda*mom_t, axis=0, keepdims=True)
+            if self._is_wall:
+                acc = 0.0
 
-            # Monopole
-            q = np.sum(param.nda*(mom + drift), axis=0, keepdims=True).T
-            q_t = mom_t_n.T
-            acc = 1 - param.r_tilde_vec @ self.fwh_int.qinf['M']
-            acc *= q_t*param.r_star_inv
-            acc -= q*param.r_star_inv**2*(
-                param.r_star_tilde_vec @ self.uinf.reshape(-1)
-            )
+                # Dipole (wall normal opposes element normal)
+                f = -p*param.nda
+                f_t = -p_t*param.nda
+            else:
+                u = pris[self._vidx] - self.uinf
+                d_tot = d_inf + p*ci**2
 
-            # Dipole
-            mom_n = np.sum(param.nda*mom, axis=0, keepdims=True)
-            f = mom_n*u + p*param.nda
-            f_t = mom_t_n*u + mom_n*u_t + p_t*param.nda
+                mom = d_tot*(u + self.uinf)
+                drift = -d_inf*self.uinf
+
+                u_t = pris_t[self._vidx]
+                d_tot_t = p_t*ci**2
+                mom_t = d_tot_t*(u + self.uinf) + d_tot*u_t
+                mom_t_n = np.sum(param.nda*mom_t, axis=0, keepdims=True)
+
+                # Monopole
+                q = np.sum(param.nda*(mom + drift), axis=0, keepdims=True).T
+                q_t = mom_t_n.T
+                acc = 1 - param.r_tilde_vec @ self.fwh_int.qinf['M']
+                acc *= q_t*param.r_star_inv
+                acc -= q*param.r_star_inv**2*(
+                    param.r_star_tilde_vec @ self.uinf.reshape(-1)
+                )
+
+                # Dipole
+                mom_n = np.sum(param.nda*mom, axis=0, keepdims=True)
+                f = mom_n*u + p*param.nda
+                f_t = mom_t_n*u + mom_n*u_t + p_t*param.nda
 
             acc += ci*param.r_star_inv*np.einsum('ki,ijk->ij', f_t,
                                                  param.r_tilde_vec)

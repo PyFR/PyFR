@@ -52,7 +52,7 @@ class Mesh:
     node_valency: np.ndarray = None
     shared_nodes: object = None
 
-    def bcon_for(self, spec):
+    def bcon_for(self, spec, excl=()):
         # Boundaries in any brace enumeration, fused into one connectivity
         names = list(expand_braces(spec))
 
@@ -64,7 +64,7 @@ class Mesh:
         if missing := [b for b in names if f'bc/{b}' not in self.codec]:
             raise ValueError(f'Boundaries do not exist: {missing}')
 
-        cons = [c for b in names if (c := self.bcon.get(b))]
+        cons = [c for b in names if b not in excl and (c := self.bcon.get(b))]
 
         return Connectivity.fuse(cons)
 

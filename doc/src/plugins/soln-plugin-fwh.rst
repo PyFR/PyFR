@@ -43,7 +43,9 @@ employed as an approximation.
    shapes specified in :ref:`user_guide:regions`.  Geometric and tag
    regions sample interior fluid faces only, excluding mesh boundaries
    so closed permeable surfaces must lie strictly inside the fluid
-   domain and extending past a boundary leaves that side open:
+   domain and extending past a boundary leaves that side open.  Wall
+   boundaries enforce impermeability and neglect viscous stresses;
+   non-wall ``bc/...`` surfaces assume outer domain boundaries:
 
    ``bc/name`` | ``tag/name`` | ``shape(args, ...)``
 

@@ -210,6 +210,12 @@ class BoundaryRegion(BaseRegion):
 
         return {k: sorted(set(v)) for k, v in eset.items()}
 
+    def surface_faces(self, mesh, exclbcs=()):
+        if con := mesh.bcon_for(self.bcname, excl=exclbcs):
+            return {(et, fi): eidxs.tolist() for et, fi, eidxs in con.items()}
+        else:
+            return {}
+
 
 class BaseGeometricRegion(BaseRegion):
     name = None
