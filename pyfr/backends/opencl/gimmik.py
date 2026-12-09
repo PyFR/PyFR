@@ -53,12 +53,14 @@ class OpenCLGiMMiKKernels(OpenCLKernelProvider):
         else:
             aligne = None
 
-        # Cache key
-        ckey = (a.mid, alpha, beta, aligne, ldb, ldc)
+        # Cache keys for dynamic-n and fixed-n kernels
+        cdyn = (a.mid, alpha, beta, aligne)
+        cfix = (*cdyn, n, ldb, ldc)
 
         # Check the kernel cache
+        kerns = self._mul_kerns
         try:
-            kern, mm, kmeta, dt = self._mul_kerns[ckey]
+            kern, mm, kmeta, dt = kerns.get(cfix) or kerns[cdyn]
 
             # Clone the kernel so it gets its own set of arguments
             kern = kern.clone()
@@ -108,9 +110,14 @@ class OpenCLGiMMiKKernels(OpenCLKernelProvider):
             if best_kern is None:
                 raise NotSuitableError('Matrix is inappropriate for GiMMiK')
 
+            kern, mm, kmeta, dt = best_kern
+
+            # Let a kernel which takes n as an argument serve every size
+            skey = cdyn if 'n' in kmeta['args'] else cfix
+
             # Update the cache
-            self._mul_kerns[ckey] = kern, mm, kmeta, dt = best_kern
-            finalize(a, lambda: self._mul_kerns.pop(ckey))
+            kerns[skey] = best_kern
+            finalize(a, lambda: kerns.pop(skey))
 
         # Set the parameters
         lcfg = mm.launch_config(kmeta, n)

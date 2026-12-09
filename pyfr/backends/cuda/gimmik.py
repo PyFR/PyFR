@@ -55,11 +55,13 @@ class CUDAGiMMiKKernels(CUDAKernelProvider):
         # Values of the arguments a kernel can ask to be passed
         vals = {'n': n, 'b': b, 'ldb': ldb, 'c': out, 'ldc': ldc}
 
-        # Cache key
-        ckey = (a.mid, alpha, beta, aligne, ldb, ldc)
+        # Cache keys for dynamic-n and fixed-n kernels
+        cdyn = (a.mid, alpha, beta, aligne)
+        cfix = (*cdyn, n, ldb, ldc)
 
+        kerns = self._mul_kerns
         try:
-            kern, mm, kmeta, bufs, dt = self._mul_kerns[ckey]
+            kern, mm, kmeta, bufs, dt = kerns.get(cfix) or kerns[cdyn]
         except KeyError:
             # Fetch the matrix and premultiply
             arr = alpha*a.get()
@@ -71,8 +73,13 @@ class CUDAGiMMiKKernels(CUDAKernelProvider):
             if best_kern is None:
                 raise NotSuitableError('Matrix is inappropriate for GiMMiK')
 
-            self._mul_kerns[ckey] = kern, mm, kmeta, bufs, dt = best_kern
-            finalize(a, lambda: self._mul_kerns.pop(ckey))
+            kern, mm, kmeta, bufs, dt = best_kern
+
+            # Let a kernel which takes n as an argument serve every size
+            skey = cdyn if 'n' in kmeta['args'] else cfix
+
+            kerns[skey] = best_kern
+            finalize(a, lambda: kerns.pop(skey))
 
         # Set the parameters, rebinding the operands to these matrices
         kargs = self._kernel_args(mm, kmeta, vals, bufs, n, ldb, ldc)
