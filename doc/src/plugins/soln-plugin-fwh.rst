@@ -2,33 +2,25 @@
 [soln-plugin-fwh]
 *****************
 
-Use the Ffowcs Williams--Hawkings equation to approximate the far
-field noise generated within a uniformly moving medium.  The
-formulation is a convective time-domain one which evaluates all
-surface sources at a common emission time; as such it assumes the
-integration surface is acoustically compact.  Note that in two
-dimensions the three dimensional free-space Green's function is
-employed as an approximation.
+Use the three-dimensional convective Ffowcs Williams--Hawkings
+equation to compute the far field acoustic pressure generated within a
+uniformly moving medium.  An advance-time formulation accounts for
+finite propagation delays across the integration surface and writes
+complete reception-time samples to an HDF5 dataset.  Each record
+stores a common uniform clock ``t`` alongside the observer pressures
+``samples``; the physical reception time for each observer is
+``t[:, None] + dset.attrs['t_offset']``.
 
-#. ``dt`` --- time step between samples:
+#. ``dt`` --- time step between samples and output reception bins:
 
     *float*
 
-#. ``file`` --- output file path; should the file already exist it
-   will be appended to:
+#. ``file`` --- HDF5 output file path; should the dataset already
+   exist it will be appended to:
 
     *string*
 
-#. ``file-format`` --- output file type (defaults to CSV):
-
-    ``csv`` | ``hdf5``
-
-#. ``header`` --- for CSV output if to write a header row or not:
-
-    *boolean*
-
-#. ``file-dataset`` --- for HDF5 output where in the HDF5 to write the
-   data:
+#. ``file-dataset`` --- dataset path within the HDF5 file:
 
     *string*
 
@@ -58,12 +50,11 @@ employed as an approximation.
     *string*
 
 #. ``observer-pts`` --- the observation points in the far field at
-   which noise is approximated; these may not lie on the surface
-   itself:
+   which noise is evaluated; these may not lie on the surface itself:
 
-   ``[(x, y), (x, y), ...]`` | ``[(x, y, z), (x, y, z), ...]``
+   ``[(x, y, z), (x, y, z), ...]``
 
-#. ``rho, u, v, (w), p`` --- the constant far field properties of the
+#. ``rho, u, v, w, p`` --- the constant far field properties of the
    flow, with the far field sound speed following from the ideal gas
    law:
 
@@ -74,14 +65,15 @@ Example:
 .. code-block:: ini
 
     [soln-plugin-fwh]
-    file = fwh.csv
-    header = true
-    surface = box((1, -5), (10, 5))
+    file = fwh.h5
+    file-dataset = fwh
+    surface = box((1, -5, -5), (10, 5, 5))
     quad-deg = 6
     dt = 1e-2
-    observer-pts = [(1, 10), (1, 30), (1, 100), (1, 300)]
+    observer-pts = [(1, 10, 0), (1, 30, 0), (1, 100, 0), (1, 300, 0)]
 
     rho = 1
     u = 1
     v = 0
+    w = 0
     p = 10
