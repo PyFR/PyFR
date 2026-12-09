@@ -15,9 +15,8 @@ class BaseAdvectionDiffusionSystem(BaseAdvectionSystem):
         )
 
     @memoize
-    def _rhs_graphs(self, uinbank, foutbank):
-        m = self._mpireqs
-        k, *_ = self._get_kernels(uinbank, foutbank)
+    def _rhs_graphs(self, uinbank, foutbank, update_aux=True):
+        k, m = self._rhs_kernels(uinbank, foutbank, update_aux)
 
         def deps(dk, *names): return self._kdeps(k, dk, *names)
 

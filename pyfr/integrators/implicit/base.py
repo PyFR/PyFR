@@ -204,7 +204,8 @@ class BaseImplicitIntegrator(BaseIntegrator):
     def _jfnk_matvec(self, t, u, f, gamma_dt, eps, v_s, result):
         self._add(0, self._solve_temp, 1, u, eps, v_s, in_scale=self._scales,
                   in_scale_idxs=(2,))
-        self._rhs(t, self._solve_temp, self._solve_temp)
+        self.system.rhs(t, self._solve_temp, self._solve_temp,
+                        update_aux=False)
         self._add(0, result, 1, v_s, -gamma_dt/eps, self._solve_temp,
                   gamma_dt/eps, f, in_scale=self._scales, in_scale_idxs=(1,),
                   out_scale=self._inv_scales)
@@ -240,7 +241,7 @@ class BaseImplicitIntegrator(BaseIntegrator):
         pc = self._preconditioner
 
         # Note the RHS evaluation and preconditioner build counters
-        nrhs = self.nrhsevals
+        nrhs = self.system.nrhsevals
         pc_wtime, nbuilds = pc.build_wtime_total, pc.nbuilds
         nrefresh = self._nprecond_refresh
 
@@ -257,7 +258,7 @@ class BaseImplicitIntegrator(BaseIntegrator):
 
         # Split the time between the solve and any scheduled build
         pc_wtime = pc.build_wtime_total - pc_wtime
-        nrhs = self.nrhsevals - nrhs
+        nrhs = self.system.nrhsevals - nrhs
         if not refreshed:
             wtime = max(wtime - pc_wtime, 0.0)
 
@@ -284,10 +285,10 @@ class BaseImplicitIntegrator(BaseIntegrator):
     def _invalidate_precond(self):
         self._preconditioner.invalidate()
 
-    def _compute_precond(self, t, u_reg, gamma_dt, rhs_fn, f0_reg, up_reg,
+    def _compute_precond(self, t, u_reg, gamma_dt, f0_reg, up_reg,
                          eps_scales=()):
         self._preconditioner.construct(
-            t, u_reg, gamma_dt, rhs_fn, f0_reg, up_reg, self._add,
+            t, u_reg, gamma_dt, f0_reg, up_reg, self._add,
             self._precond_temp, eps_scales=eps_scales
         )
 

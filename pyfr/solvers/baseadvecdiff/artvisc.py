@@ -30,6 +30,11 @@ class ArtificialViscosity(BaseShockCapturing):
     scheme = 'artificial-viscosity'
     needs_grad_soln = True
 
+    # Kernels and MPI requests which bring the vertex values up to date
+    update_kerns = ('vtx/vtx_zero', 'eles/shocksensor', 'vtx/pack',
+                    'vtx/unpack', 'vtx/merge', 'eles/avfill')
+    update_mpireqs = ('vtx_send', 'vtx_recv')
+
     @classmethod
     def resolve(cls, cfg, system):
         if cfg.getint('solver', 'order') == 0:

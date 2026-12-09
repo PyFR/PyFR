@@ -158,8 +158,8 @@ class Preconditioner:
     def init_kernels(self):
         pass
 
-    def construct(self, t, u_reg, gamma_dt, rhs_fn, f0_reg, up_reg, add_fn,
-                  ptmp, eps_scales=()):
+    def construct(self, t, u_reg, gamma_dt, f0_reg, up_reg, add_fn, ptmp,
+                  eps_scales=()):
         pass
 
     def invalidate(self):
@@ -219,8 +219,8 @@ class BlockJacobiPreconditioner(Preconditioner):
     def invalidate(self):
         self.computed = False
 
-    def construct(self, t, u_reg, gamma_dt, rhs_fn, f0_reg, up_reg, add_fn,
-                  ptmp, eps_scales=()):
+    def construct(self, t, u_reg, gamma_dt, f0_reg, up_reg, add_fn, ptmp,
+                  eps_scales=()):
         # Rebuild once gamma*dt has moved well away from the build
         if self.computed and self.gdt_built:
             if abs(math.log10(gamma_dt / self.gdt_built)) > self._gdt_shift:
@@ -245,7 +245,7 @@ class BlockJacobiPreconditioner(Preconditioner):
                       self._escales)
 
         # Build the block Jacobian via finite differences
-        self._construct(t, gamma_dt, rhs_fn, up_reg, ptmp)
+        self._construct(t, gamma_dt, up_reg, ptmp)
 
         # Agree on the build time across ranks
         wtime = time.perf_counter() - self.backend.kernel_setup_wtime - t0
@@ -258,7 +258,7 @@ class BlockJacobiPreconditioner(Preconditioner):
         self.build_wtime_total += wtime
         self.nbuilds += 1
 
-    def _construct(self, t, gamma_dt, rhs_fn, up_reg, ptmp):
+    def _construct(self, t, gamma_dt, up_reg, ptmp):
         total = self.ncolours*self.max_nupts*self.nvars
         with self.progress.task('Precond', total) as task:
             for colour, ents in enumerate(self._centries):
@@ -273,7 +273,7 @@ class BlockJacobiPreconditioner(Preconditioner):
                     pkerns = [e.perturb(colour, cidx)
                               for e in self._eles if upt < e.nupts]
                     self.backend.run_kernels(pkerns)
-                    rhs_fn(t, up_reg, ptmp)
+                    self.system.rhs(t, up_reg, ptmp, update_aux=False)
 
                     # Extract the Jacobian column into scratch
                     ekerns = [e.extract(cidx, 1 / self._eeps[var])

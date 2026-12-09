@@ -78,7 +78,7 @@ class BaseNonlinearSolver(BaseImplicitIntegrator):
         return converged, stalled
 
     def _residual_norm(self, t, u_reg, f_reg, residual_fn):
-        self._rhs(t, u_reg, f_reg)
+        self.system.rhs(t, u_reg, f_reg, update_aux=False)
         residual_fn(u_reg, f_reg, self._nl_resid)
         return self._calc_rnorm(self._nl_resid)
 
@@ -90,7 +90,7 @@ class BaseNonlinearSolver(BaseImplicitIntegrator):
             self._add(0, self._solve_temp, 1, u_reg, alpha, delta_reg,
                       in_scale=self._scales, in_scale_idxs=(2,))
 
-            self._rhs(t, self._solve_temp, f_reg)
+            self.system.rhs(t, self._solve_temp, f_reg, update_aux=False)
             residual_fn(self._solve_temp, f_reg, self._nl_resid)
             rnorm_new = self._calc_rnorm(self._nl_resid)
 

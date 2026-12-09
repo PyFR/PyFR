@@ -85,7 +85,6 @@ class BaseIntegrator(metaclass=RegisterMeta):
         # Accepted and rejected step counters
         self.nacptsteps = 0
         self.nrjctsteps = 0
-        self.nrhsevals = 0
 
         # Current and minimum time steps
         self.dt = cfg.getfloat('solver-time-integrator', 'dt')
@@ -129,15 +128,11 @@ class BaseIntegrator(metaclass=RegisterMeta):
         def dofs():
             wtime = time.perf_counter() - self._wstart
             if wtime > 0:
-                return format_dofs(self.gndofs*self.nrhsevals / wtime)
+                return format_dofs(self.gndofs*self.system.nrhsevals / wtime)
             else:
                 return None
 
         self.progress.add_status_field(dofs)
-
-    def _rhs(self, t, uin, uout):
-        self.system.rhs(t, uin, uout)
-        self.nrhsevals += 1
 
     def plugin_abort(self, reason):
         self._abort = True
@@ -388,9 +383,10 @@ class BaseIntegrator(metaclass=RegisterMeta):
         stats.set('solver-time-integrator', 'nsteps', self.nsteps)
         stats.set('solver-time-integrator', 'nacptsteps', self.nacptsteps)
         stats.set('solver-time-integrator', 'nrjctsteps', self.nrjctsteps)
-        stats.set('solver-time-integrator', 'nrhsevals', self.nrhsevals)
+        nrhsevals = self.system.nrhsevals
+        stats.set('solver-time-integrator', 'nrhsevals', nrhsevals)
         stats.set('solver-time-integrator', 'rhs-gdof/s',
-                  self.gndofs * self.nrhsevals / wtime)
+                  self.gndofs * nrhsevals / wtime)
 
         # MPI wait times
         if self.cfg.getbool('backend', 'collect-wait-times', False):

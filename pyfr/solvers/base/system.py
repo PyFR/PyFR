@@ -24,6 +24,10 @@ class BaseSystem:
     _extra_kern_parts = {}
     _extra_mpi_parts = []
 
+    # Kernels and MPI requests which bring the aux fields up to date
+    _update_kerns = ()
+    _update_mpireqs = ()
+
     def __init__(self, backend, mesh, initsoln, registers, cfg, serialiser):
         self.backend = backend
         self.mesh = mesh
@@ -185,6 +189,9 @@ class BaseSystem:
 
         # Observed input/output bank numbers
         self._rhs_uin_fout = set()
+
+        # Right-hand side evaluation counter
+        self.nrhsevals = 0
 
     def _load_eles(self, mesh, initsoln, nonce):
         shapemap = {b.name: b for b in subclasses(BaseShape, just_leaf=True)}
@@ -407,19 +414,34 @@ class BaseSystem:
         for b in binders:
             b(t=t)
 
-    def _rhs_graphs(self, uinbank, foutbank):
+    def _rhs_kernels(self, uinbank, foutbank, update_aux):
+        allm = self._mpireqs
+        allk, *_ = self._get_kernels(uinbank, foutbank)
+
+        if update_aux:
+            return allk, allm
+        else:
+            # Exclude the kernels and MPI requests of the auxiliary update
+            ukerns, ureqs = self._update_kerns, self._update_mpireqs
+            kerns = {kn: ks for kn, ks in allk.items() if kn not in ukerns}
+            reqs = {mn: ms for mn, ms in allm.items() if mn not in ureqs}
+
+            return defaultdict(list, kerns), defaultdict(list, reqs)
+
+    def _rhs_graphs(self, uinbank, foutbank, update_aux=True):
         pass
 
-    def rhs(self, t, uinbank, foutbank):
+    def rhs(self, t, uinbank, foutbank, update_aux=True):
         if uinbank >= self.nrhs or foutbank >= self.nrhs:
             raise ValueError('Invalid register numbers')
 
-        self._rhs_uin_fout.add((uinbank, foutbank))
+        self._rhs_uin_fout.add((uinbank, foutbank, update_aux))
+        self.nrhsevals += 1
 
         with self.backend.region('rhs'):
             self._prepare_kernels(t, uinbank, foutbank)
 
-            for graph in self._rhs_graphs(uinbank, foutbank):
+            for graph in self._rhs_graphs(uinbank, foutbank, update_aux):
                 self.backend.run_graph(graph)
 
     def _preproc_graphs(self, uinbank):
@@ -440,8 +462,8 @@ class BaseSystem:
     def rhs_wait_times(self):
         # Group together timings for graphs which are semantically equivalent
         times = defaultdict(list)
-        for u, f in self._rhs_uin_fout:
-            for i, g in enumerate(self._rhs_graphs(u, f)):
+        for banks in self._rhs_uin_fout:
+            for i, g in enumerate(self._rhs_graphs(*banks)):
                 times[i].extend(g.get_wait_times())
 
         # Compute the mean and standard deviation

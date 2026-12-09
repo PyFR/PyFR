@@ -19,7 +19,7 @@ class ExplicitEulerStepper(BaseExplicitStepper):
     _f = ScalarRegister()
 
     def step(self, t, dt):
-        self._rhs(t, self._ut, self._f)
+        self.system.rhs(t, self._ut, self._f)
 
         if self.comp_accum:
             self._add_with_comp(self._ut, self._ut, dt, self._f)
@@ -40,7 +40,8 @@ class TVDRK3Stepper(BaseExplicitStepper):
     _rf = ScalarRegister()
 
     def step(self, t, dt):
-        add, add_with_comp, rhs = self._add, self._add_with_comp, self._rhs
+        add, add_with_comp = self._add, self._add_with_comp
+        rhs = self.system.rhs
 
         if self.comp_accum:
             # Get the bank indices (n, stage, rhs); u(t) is held in r0
@@ -96,7 +97,8 @@ class RK4Stepper(BaseExplicitStepper):
     _rs = VectorRegister(n=2)
 
     def step(self, t, dt):
-        add, add_with_comp, rhs = self._add, self._add_with_comp, self._rhs
+        add, add_with_comp = self._add, self._add_with_comp
+        rhs = self.system.rhs
 
         if self.comp_accum:
             # Get the bank indices (n, increment, stage); u(t) is held in r0
@@ -267,7 +269,7 @@ class RKVdH2RStepper(BaseExplicitStepper):
         # Evaluate the stages in the scheme
         for i, ci in enumerate(self.c):
             # Compute -∇·f
-            self._rhs(t + ci*dt, r2 if i > 0 else r1, r2)
+            self.system.rhs(t + ci*dt, r2 if i > 0 else r1, r2)
 
             # Fetch the appropriate RK accumulation kernels
             kerns = self._get_rkvdh2_kerns(i, r1, r2, *rold)

@@ -31,6 +31,10 @@ class BaseShockCapturing:
     kern_parts = {}
     mpi_parts = []
 
+    # Kernels and MPI requests which bring the fields we hold up to date
+    update_kerns = ()
+    update_mpireqs = ()
+
     def __init__(self, backend=None, cfg=None, system=None):
         pass
 

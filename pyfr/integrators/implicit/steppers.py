@@ -126,7 +126,11 @@ class BaseSDIRKStepper(BaseImplicitStepper):
                 pairs = [(1, u_n)] + list(zip(wi, f_prev_list))
                 self._addv_nz(u_i_reg, pairs)
 
-            rnorm = self._residual_norm(t_i, u_i_reg, f_reg, residual_fn)
+            # Evaluate the guess, bringing the aux fields up to date with it
+            self.system.rhs(t_i, u_i_reg, f_reg)
+            residual_fn(u_i_reg, f_reg, self._nl_resid)
+
+            rnorm = self._calc_rnorm(self._nl_resid)
             if math.isfinite(rnorm):
                 break
 
@@ -145,7 +149,7 @@ class BaseSDIRKStepper(BaseImplicitStepper):
 
         # Precompute f(t, u_n) for the stage-0 initial guess when implicit
         if self.A[0][0] != 0:
-            self._rhs(t, r_un, r_f[-1])
+            self.system.rhs(t, r_un, r_f[-1])
 
         for i, (Ai, ci) in enumerate(zip(self.A, self.c)):
             t_i = t + ci*dt
@@ -154,7 +158,7 @@ class BaseSDIRKStepper(BaseImplicitStepper):
             if Ai[i] == 0:
                 # Reuse the FSAL flux only if its step was accepted
                 if i != 0 or r_un != self._fsal_reg:
-                    self._rhs(t_i, r_un, f_reg)
+                    self.system.rhs(t_i, r_un, f_reg)
             else:
                 f_prev = r_f[:i]
 
@@ -181,7 +185,7 @@ class BaseSDIRKStepper(BaseImplicitStepper):
                     )
 
                 if i < self._nstages - 1:
-                    self._rhs(t_i, r_ui, f_reg)
+                    self.system.rhs(t_i, r_ui, f_reg, update_aux=False)
 
         # Form the step increment and add it to u_n with compensation
         if self.comp_accum:
@@ -338,8 +342,8 @@ class BaseRosenbrockStepper(BaseImplicitStepper):
             self._compute_fd_eps(r_un)
 
             # Compute the preconditioner
-            self._compute_precond(t, r_un, gdt, self._rhs, self._r_f0,
-                                  self._solve_temp, eps_scales=self._scales)
+            self._compute_precond(t, r_un, gdt, self._r_f0, self._solve_temp,
+                                  eps_scales=self._scales)
 
             # Form the negated stage right-hand side
             ct = [-self._gamma*cj for cj in self._ct[stage]]
@@ -379,7 +383,7 @@ class BaseRosenbrockStepper(BaseImplicitStepper):
         gdt = self._gamma*dt
 
         # Linearise the operator about u_n
-        self._rhs(t, r_un, self._r_f0)
+        self.system.rhs(t, r_un, self._r_f0)
         matvec, precond = self._linear_operator(t, r_un, self._r_f0, gdt)
         rtol, probe = self._select_krylov_tol(gdt)
 
@@ -393,7 +397,8 @@ class BaseRosenbrockStepper(BaseImplicitStepper):
                 self._addv_nz(self._solve_temp, pairs)
 
                 f_reg = self._r_fv
-                self._rhs(t + self.c[i]*dt, self._solve_temp, f_reg)
+                self.system.rhs(t + self.c[i]*dt, self._solve_temp, f_reg,
+                                update_aux=False)
 
             stats = self._stage_solve(i, t, r_un, f_reg, gdt, matvec,
                                       precond, rtol, probe)

@@ -36,6 +36,10 @@ class BaseAdvectionSystem(BaseSystem):
         self._extra_kern_parts = sc.kern_parts
         self._extra_mpi_parts = sc.mpi_parts
 
+        # Take on what brings the fields it holds up to date
+        self._update_kerns = sc.update_kerns
+        self._update_mpireqs = sc.update_mpireqs
+
     def rewrite_bc_exprs(self, fn=None, externs={}):
         for b in self._bc_inters:
             b.rewrite_exprs(fn, externs)
@@ -61,9 +65,8 @@ class BaseAdvectionSystem(BaseSystem):
             self.compute_max_wavespeed(0)
 
     @memoize
-    def _rhs_graphs(self, uinbank, foutbank):
-        m = self._mpireqs
-        k, *_ = self._get_kernels(uinbank, foutbank)
+    def _rhs_graphs(self, uinbank, foutbank, update_aux=True):
+        k, m = self._rhs_kernels(uinbank, foutbank, update_aux)
 
         def deps(dk, *names): return self._kdeps(k, dk, *names)
 

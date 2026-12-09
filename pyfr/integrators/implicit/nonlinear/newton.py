@@ -56,8 +56,8 @@ class NewtonSolver(BaseNonlinearSolver):
             self._compute_fd_eps(u_reg)
 
             # Compute the preconditioner
-            self._compute_precond(t, u_reg, gamma_dt, self._rhs, f_reg,
-                                  self._solve_temp, eps_scales=self._scales)
+            self._compute_precond(t, u_reg, gamma_dt, f_reg, self._solve_temp,
+                                  eps_scales=self._scales)
 
             # Scale the residual vector for the Krylov solver
             if self._linesearch:

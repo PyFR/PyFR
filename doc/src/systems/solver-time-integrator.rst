@@ -196,6 +196,10 @@ subspace method.  Linearly implicit (Rosenbrock-W) schemes instead
 linearise about the start of the step and solve one linear system per
 stage with the same Krylov machinery, bypassing the nonlinear solver.
 
+Fields which a shock capturing scheme derives from the solution are
+brought up to date at the start of each stage, or once a step for the
+Rosenbrock-W schemes, and are held fixed during its solves.
+
 Scheme Selection
 ----------------
 

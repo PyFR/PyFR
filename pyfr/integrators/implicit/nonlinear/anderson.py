@@ -51,8 +51,8 @@ class AndersonSolver(BaseNonlinearSolver):
 
         # Build the block preconditioner once and freeze it over the stage
         nbuilds = self._preconditioner.nbuilds
-        self._compute_precond(t, u_reg, gamma_dt, self._rhs, f_reg,
-                              self._solve_temp, eps_scales=self._scales)
+        self._compute_precond(t, u_reg, gamma_dt, f_reg, self._solve_temp,
+                              eps_scales=self._scales)
 
         # Iteration count and budget since the preconditioner was built
         k, nleft = 0, self._nl_maxiter
@@ -69,8 +69,8 @@ class AndersonSolver(BaseNonlinearSolver):
             elif self._nl_stalled(rhist, rnorm, tol, nleft):
                 # Retry with a fresh build if the preconditioner is older
                 if self._preconditioner.nbuilds == nbuilds:
-                    self._refresh_precond(t, u_reg, gamma_dt, self._rhs,
-                                          f_reg, self._solve_temp,
+                    self._refresh_precond(t, u_reg, gamma_dt, f_reg,
+                                          self._solve_temp,
                                           eps_scales=self._scales)
                     nretries += 1
                     rhist.clear()
