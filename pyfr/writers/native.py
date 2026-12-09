@@ -14,7 +14,7 @@ import numpy as np
 from pyfr._version import __version__
 from pyfr.ctypesutil import get_libc_function
 from pyfr.mpiutil import (Gatherer, autofree, first_coll, get_comm_rank_root,
-                          mpi, scal_coll)
+                          get_node_comm, mpi, scal_coll)
 from pyfr.quadrules import get_quadrule
 from pyfr.shapes import BaseShape
 from pyfr.util import FilePathGen, first, mv, pwrite_all, subclass_where
@@ -23,6 +23,7 @@ from pyfr.util import FilePathGen, first, mv, pwrite_all, subclass_where
 class NativeWriter:
     # Lustre constants
     LL_IOC_LOV_SETSTRIPE = 0x4008669a
+    LOV_MAX_STRIPE_COUNT = 2000
     LOV_USER_MAGIC_V1 = 0x0bd10bd0
     LOV_USER_MAGIC_V3 = 0x0bd30bd0
     O_LOV_DELAY_CREATE = 0x1002100
@@ -59,8 +60,9 @@ class NativeWriter:
         self.fstype = self._get_fstype(basedir)
 
         # Determine if to perform serial or parallel writes
-        if (self.fstype == 'lustre' and
-            'PYFR_FORCE_SERIAL_IO' not in os.environ):
+        single_node = get_node_comm(comm).size == comm.size
+        is_parallel = self.fstype == 'lustre' or single_node
+        if is_parallel and 'PYFR_FORCE_SERIAL_IO' not in os.environ:
             self._get_writefn = self._get_writefn_parallel
 
             # Stripe auto-configuration
@@ -112,9 +114,13 @@ class NativeWriter:
             # Lustre pool name
             pool = None
 
+            # Estimate the total file size in bytes
+            nb = sum(n*dt.itemsize for *_, dt, n, _ in self._einfo.values())
+
             # Stripe size, count, and offset
             ssize = 128*1024**2
-            scount = 2**16 - 1
+            ns = max(1, -(-nb // ssize))
+            scount = 2**16 - 1 if ns > self.LOV_MAX_STRIPE_COUNT else ns
             soff = 2**16 - 1
 
             magic = self.LOV_USER_MAGIC_V3 if pool else self.LOV_USER_MAGIC_V1
@@ -137,7 +143,7 @@ class NativeWriter:
                     arg = struct.pack('=IIQQIHH', magic, 1, 0, 0, ssize,
                                       scount, soff)
                     if pool:
-                        arg += pool.ljust(16, '\0').encode()
+                        arg += pool.encode()[:15].ljust(16, b'\0')
 
                     fcntl.ioctl(fd, self.LL_IOC_LOV_SETSTRIPE, arg)
                 finally:
