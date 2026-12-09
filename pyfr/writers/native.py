@@ -1,10 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import errno
 import fcntl
 import os
 import struct
 import sys
-import threading
 import time
 import uuid
 
@@ -27,8 +27,8 @@ class NativeWriter:
     LOV_USER_MAGIC_V3 = 0x0bd30bd0
     O_LOV_DELAY_CREATE = 0x1002100
 
-    # Lock to serialise writes across all instances
-    _lock = threading.Lock()
+    # Executor to serialise writes across all instances
+    _executor = None
 
     def __init__(self, mesh, cfg, fpdtype, basedir, basename, prefix, *,
                  extn='.pyfrs', isrestart=False, timeout=0):
@@ -36,6 +36,8 @@ class NativeWriter:
 
         self.cfg = cfg
         self.ndims = mesh.ndims
+        self.basedir = basedir
+        self.extn = extn
         self.prefix = prefix
         self.fpdtype = fpdtype
         self.timeout = timeout
@@ -52,14 +54,6 @@ class NativeWriter:
         # Output counter (incremented each time write() is called)
         if rank == root:
             self.fgen = FilePathGen(basedir, basename, isrestart)
-
-        # Temporary file name
-        if rank == root:
-            tname = basedir / f'pyfr-{uuid.uuid4()}{extn}'
-        else:
-            tname = None
-
-        self.tname = comm.bcast(tname, root=root)
 
         # Query the file system type
         self.fstype = self._get_fstype(basedir)
@@ -78,8 +72,15 @@ class NativeWriter:
             # Private communicator for serial writes
             self._scomm = autofree(comm.Dup())
 
-        # Current asynchronous writing operation (if any)
-        self._awriter = None
+        # Pending asynchronous write operations
+        self._aqueue = []
+
+    @classmethod
+    def _submit(cls, wfn):
+        if cls._executor is None:
+            cls._executor = ThreadPoolExecutor(max_workers=1)
+
+        return cls._executor.submit(wfn)
 
     @staticmethod
     def from_integrator(intg, basedir, basename, prefix, *, extn='.pyfrs',
@@ -204,14 +205,35 @@ class NativeWriter:
 
         return np.dtype(groups)
 
+    def _poll(self, timeout):
+        comm, rank, root = get_comm_rank_root()
+
+        while self._aqueue:
+            fut, tstart, tname, path, callback = self._aqueue[0]
+            done = fut.done()
+            if done or time.monotonic() - tstart >= timeout:
+                fut.result()
+                done = True
+
+            # See if everyone is done
+            if scal_coll(comm.Allreduce, int(done), op=mpi.LAND):
+                self._aqueue.pop(0)
+
+                # Have the root rank move the file into place
+                if rank == root:
+                    mv(tname, path)
+
+                # Fire off any user-provided callback
+                if callback is not None:
+                    callback(path)
+            else:
+                break
+
     def probe(self):
-        if self._awriter is not None and self._awriter.test():
-            self._awriter = None
+        self._poll(self.timeout)
 
     def flush(self):
-        if self._awriter is not None:
-            self._awriter.wait()
-            self._awriter = None
+        self._poll(0.0)
 
     def _pack_element_data(self, data, dtype, rank):
         aux = data.get('aux', {})
@@ -234,13 +256,7 @@ class NativeWriter:
 
     def write(self, data, metadata=None, callback=None, *, path_args={},
               path_group={}):
-        async_ = bool(self.timeout)
         comm, rank, root = get_comm_rank_root()
-
-        # Wait for any existing write operations to finish
-        if self._awriter is not None:
-            self._awriter.wait()
-            self._awriter = None
 
         if metadata:
             if rank != root:
@@ -253,9 +269,14 @@ class NativeWriter:
                 if isinstance(v, str):
                     metadata[k] = np.array(v, dtype='S')
 
-        # Determine the final output path
-        path = self.fgen(path_group, **path_args) if rank == root else None
-        path = comm.bcast(path, root=root)
+        # Determine the temporary and final output paths
+        if rank == root:
+            path = self.fgen(path_group, **path_args)
+            tname = self.basedir / f'pyfr-{uuid.uuid4()}{self.extn}'
+        else:
+            path = tname = None
+
+        path, tname = comm.bcast((path, tname), root=root)
 
         # Pack and gather the solution data into contiguous arrays
         futures = {}
@@ -270,34 +291,21 @@ class NativeWriter:
             futures[ek] = self._futures[ek].start(arr)
 
         # Prepare the output file
-        doffs = self._prepare_file(self.tname, metadata)
+        doffs = self._prepare_file(tname, metadata)
 
         # Wait for gathers to complete
         gdata = {ek: f.wait() for ek, f in futures.items()}
 
         # Obtain the relevant low-level writer function
-        wfn = self._get_writefn(self.tname, gdata, doffs)
+        wfn = self._get_writefn(tname, gdata, doffs)
 
-        # Perform the file writing
-        if async_:
-            th = threading.Thread(target=wfn)
-            th.start()
-        else:
-            wfn()
+        # Enqueue the write operation
+        fut = self._submit(wfn)
+        self._aqueue.append((fut, time.monotonic(), tname, path, callback))
 
-        def oncomplete():
-            # Have the root rank move it into place
-            if rank == root:
-                mv(self.tname, path)
-
-            # Fire off any user-provided callback
-            if callback is not None:
-                callback(path)
-
-        if async_:
-            self._awriter = _AsyncCompleter(th, self.timeout, oncomplete)
-        else:
-            oncomplete()
+        # If synchronous then flush immediately
+        if not self.timeout:
+            self.flush()
 
     def _iter_bufs(self, data, callback):
         for ek, (gatherer, subset, *_) in self._einfo.items():
@@ -308,23 +316,22 @@ class NativeWriter:
                 callback(f'{ek}-idxs', gatherer.ridx, gatherer.off)
 
     def _get_writefn_parallel(self, path, data, doffs):
-        # Open the file for writing
-        fd = os.open(path, os.O_WRONLY)
-
-        # Callback to write out individual arrays at offsets
-        def write_off(k, v, n):
-            if len(v):
-                off = doffs[k] + n*(v.nbytes // len(v))
-
-                pwrite_all(fd, off, np.ascontiguousarray(v))
-
         # Main writing function
         def write():
-            with self._lock:
-                try:
-                    self._iter_bufs(data, write_off)
-                finally:
-                    os.close(fd)
+            # Open the file for writing
+            fd = os.open(path, os.O_WRONLY)
+
+            # Callback to write out individual arrays at offsets
+            def write_off(k, v, n):
+                if len(v):
+                    off = doffs[k] + n*(v.nbytes // len(v))
+
+                    pwrite_all(fd, off, np.ascontiguousarray(v))
+
+            try:
+                self._iter_bufs(data, write_off)
+            finally:
+                os.close(fd)
 
         return write
 
@@ -347,9 +354,6 @@ class NativeWriter:
         bufs = comm.gather([(off, nb) for off, nb, _ in wbufs], root=root)
 
         if rank == root:
-            # Open the file for writing
-            f = open(path, 'r+b')
-
             # Prepare the final buffer list
             iwbufs = (b for _, _, b in wbufs)
             bufs = [(*rbinfo, r)
@@ -357,28 +361,25 @@ class NativeWriter:
                     for rbinfo in rbufs]
 
             def write():
-                with self._lock:
-                    try:
-                        # Write the buffers to the file in order
-                        for off, nb, r in sorted(bufs):
-                            if r == root:
-                                b = next(iwbufs)
-                            else:
-                                b = np.empty(nb, dtype=np.uint8)
-                                self._scomm.Recv(b, r)
+                # Open the file for writing
+                with open(path, 'r+b') as f:
+                    # Write the buffers to the file in order
+                    for off, nb, r in sorted(bufs):
+                        if r == root:
+                            b = next(iwbufs)
+                        else:
+                            b = np.empty(nb, dtype=np.uint8)
+                            self._scomm.Recv(b, r)
 
-                            f.seek(off)
-                            f.write(memoryview(np.ascontiguousarray(b)))
-                    finally:
-                        f.close()
+                        f.seek(off)
+                        f.write(memoryview(np.ascontiguousarray(b)))
         else:
             def write():
-                with self._lock:
-                    # Send each of our buffers to the root rank for writing
-                    for _, _, b in wbufs:
-                        self._scomm.Send(
-                            np.ascontiguousarray(b.view(np.uint8)), root
-                        )
+                # Send each of our buffers to the root rank for writing
+                for _, _, b in wbufs:
+                    self._scomm.Send(
+                        np.ascontiguousarray(b.view(np.uint8)), root
+                    )
 
         return write
 
@@ -415,36 +416,3 @@ class NativeWriter:
             return comm.bcast(doffs, root=root)
         else:
             return comm.bcast(None, root=root)
-
-
-class _AsyncCompleter:
-    def __init__(self, th, timeout, callback):
-        self.th = th
-        self.timeout = timeout
-        self.callback = callback
-
-        self.done = False
-        self.start = time.monotonic()
-
-    def _test_with_timeout(self, timeout):
-        comm, _, _ = get_comm_rank_root()
-
-        if not self.done:
-            if time.monotonic() - self.start >= timeout:
-                self.th.join()
-
-            self.done = not self.th.is_alive()
-
-        # See if everyone is done
-        if scal_coll(comm.Allreduce, int(self.done), op=mpi.LAND):
-            self.callback()
-
-            return True
-        else:
-            return False
-
-    def test(self):
-        return self._test_with_timeout(self.timeout)
-
-    def wait(self):
-        return self._test_with_timeout(0.0)
