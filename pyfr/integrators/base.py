@@ -155,7 +155,11 @@ class BaseIntegrator(metaclass=RegisterMeta):
 
         plugins = []
 
-        for s in self.cfg.sections():
+        # Order the solver plugins ahead of the solution plugins
+        sects = sorted(self.cfg.sections(),
+                       key=lambda s: s.startswith('soln-plugin-'))
+
+        for s in sects:
             if (m := re.match('(soln|solver)-plugin-(.+?)(?:-(.+))?$', s)):
                 cfgsect, ptype, name, suffix = m[0], m[1], m[2], m[3]
 
@@ -299,6 +303,11 @@ class BaseIntegrator(metaclass=RegisterMeta):
         for t in it.chain(ta, tb):
             if not tlist or t - tlist[-1] > self.dtmin:
                 tlist.append(t)
+
+    def invalidate_rhs(self):
+        self._curr_grad_soln = None
+        self._curr_dt_soln = None
+        self._grads_current = False
 
     def _invalidate_caches(self):
         self._curr_soln = None

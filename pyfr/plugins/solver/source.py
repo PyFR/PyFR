@@ -17,7 +17,7 @@ class SourcePlugin(BaseSolverPlugin):
 
         subs = self.cfg.items('constants')
         subs |= dict(x='ploc[0]', y='ploc[1]', z='ploc[2]')
-        subs |= dict(abs='fabs', pi=math.pi)
+        subs['pi'] = math.pi
         subs |= {v: f'u[{i}]' for i, v in enumerate(convars)}
 
         src_exprs = [self.cfg.getexpr(cfgsect, v, subs=subs) for v in convars]

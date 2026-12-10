@@ -1,11 +1,11 @@
 from math import prod
 import re
 
-from pyfr.backends.base.generator import BaseGPUKernelGenerator
-from pyfr.dsl.codegen import CodeGenerator
+from pyfr.backends.base.generator import (BaseCodeGenerator,
+                                          BaseGPUKernelGenerator)
 
 
-class CUDACodeGenerator(CodeGenerator):
+class CUDACodeGenerator(BaseCodeGenerator):
     region_markers = {'unroll': '#pragma unroll {0}', 'simd': ''}
     intrinsics = {'sync': '__syncthreads()',
                   'sync_gmem': 'PYFR_SYNC_GMEM_THREADS()'}
