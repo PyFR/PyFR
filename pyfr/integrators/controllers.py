@@ -23,6 +23,12 @@ class CFLControllerMixin:
         comm, rank, root = get_comm_rank_root()
         local_max = self.system.compute_max_wavespeed(uinbank)
         global_max = scal_coll(comm.Allreduce, local_max, op=mpi.MAX)
+
+        # Ensure the wavespeed yields a valid time step
+        if not 0 < global_max < math.inf:
+            raise RuntimeError(f'Invalid maximum wavespeed {global_max} for '
+                               'CFL time step; solution may be non-physical')
+
         return self._cfl / (global_max * (2*self._order + 1))
 
     def _cfl_due(self):
