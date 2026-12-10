@@ -387,6 +387,9 @@ class BaseRosenbrockStepper(BaseImplicitStepper):
         matvec, precond = self._linear_operator(t, r_un, self._r_f0, gdt)
         rtol, probe = self._select_krylov_tol(gdt)
 
+        # Set the tolerance the stage solves must reach for the step to stand
+        ftol = max(rtol, self._tol_controller.best_tol)
+
         for i in range(self._nstages):
             # First stage argument is u_n itself, so reuse f(t, u_n)
             if i == 0:
@@ -403,6 +406,13 @@ class BaseRosenbrockStepper(BaseImplicitStepper):
             stats = self._stage_solve(i, t, r_un, f_reg, gdt, matvec,
                                       precond, rtol, probe)
             self._stage_stats.append(stats)
+
+            # If the stage solve has not converged, abandon the step
+            if not stats.final_resid <= ftol*stats.init_resid:
+                raise DivergenceError(
+                    f'Stage {i} failed to converge: residual '
+                    f'{stats.final_resid:.2e} from {stats.init_resid:.2e}'
+                )
 
         # Obtain the solution as u_n + sum(m_j*U_j)
         if self.comp_accum:
