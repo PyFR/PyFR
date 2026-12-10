@@ -15,7 +15,7 @@ typedef uint fp_uint_t;
 typedef bfloat bf16;
 
 inline bf16 f32_to_bf16(float f) { return (bf16) f; }
-inline float bf16_to_f32(bf16 b) { return (float) b; }
+inline float bf16_to_f32(bf16 b) { return as_type<float>((uint) as_type<ushort>(b) << 16); }
 
 // Atomic helpers
 % for aspace in ['device', 'threadgroup']:
@@ -46,13 +46,7 @@ inline void atomic_sum_fpdtype(${aspace} fpdtype_t* addr, fpdtype_t val)
 
 
 // Vector loads
-#define PYFR_LOAD_VEC(dst, src) \
-    do \
-    { \
-        uint4 _v = *(device const uint4*) (src); \
-        for (int _i = 0; _i < 16; _i++) \
-            ((thread uchar*) (dst))[_i] = ((thread const uchar*) &_v)[_i]; \
-    } while (0)
+#define PYFR_LOAD_VEC(dst, src) __builtin_memcpy(dst, src, 16)
 
 // Thread/block helpers
 #define PYFR_BLOCK_ID bid_.x
