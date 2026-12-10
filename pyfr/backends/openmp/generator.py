@@ -1,12 +1,11 @@
 from math import prod
 
-from pyfr.backends.base.generator import (BaseCodeGenerator,
-                                          BaseKernelGenerator)
+from pyfr.backends.base.generator import BaseKernelGenerator, CCodeGenerator
 from pyfr.backends.openmp.simd import NotVectorisable, SIMDLowering
 from pyfr.dsl.nodes import Binary, DSLVar, Index, Int, Program, Var, VarDecl
 
 
-class OpenMPCodeGenerator(BaseCodeGenerator):
+class OpenMPCodeGenerator(CCodeGenerator):
     # Vectorise the lane loops across the items of a SoA group
     region_markers = {'simd': '#pragma omp simd',
                       'unroll': '#pragma GCC unroll {0}'}

@@ -6,7 +6,7 @@ from pyfr.dsl.nodes import (ArrayInit, Assign, Binary, Block, Break, Call,
                             PRECEDENCE, RIGHT_ASSOC)
 
 
-class CodeGenerator:
+class BaseCodeGenerator:
     _exprs = (Assign, Binary, Call, Cast, DSLCall, DSLVar, Float, Index, Int,
               Postfix, String, Ternary, Unary, Var)
 

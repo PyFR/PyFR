@@ -1,10 +1,9 @@
 import re
 
-from pyfr.backends.base.generator import (BaseCodeGenerator,
-                                          BaseGPUKernelGenerator)
+from pyfr.backends.base.generator import BaseGPUKernelGenerator, CCodeGenerator
 
 
-class MetalCodeGenerator(BaseCodeGenerator):
+class MetalCodeGenerator(CCodeGenerator):
     region_markers = {
         'fp-precise': '_Pragma("clang fp reassociate(off) contract(off)")',
         'unroll': '#pragma unroll {0}', 'simd': ''

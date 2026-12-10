@@ -8,7 +8,7 @@ from mako.runtime import capture, supports_caller
 import numpy as np
 
 from pyfr.backends.base.generator import Arg
-from pyfr.dsl.codegen import CodeGenerator
+from pyfr.dsl.codegen import BaseCodeGenerator
 from pyfr.dsl.nodes import Var, VarDecl, walk_ast
 from pyfr.dsl.rewriter import parse_expr, parse_program, rename_vars
 from pyfr.dsl.types import INT_TYPES
@@ -248,7 +248,7 @@ def expand(context, name, /, *args, **kwargs):
     renames = {p: parse_expr(str(v)) for p, v in params.items()}
     ast = rename_vars(ast, renames)
 
-    return '{\n' + CodeGenerator().generate(ast) + '\n}'
+    return '{\n' + BaseCodeGenerator().generate(ast) + '\n}'
 
 
 def _dualise(name, args, body, tangent):

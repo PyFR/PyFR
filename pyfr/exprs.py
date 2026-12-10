@@ -3,7 +3,7 @@ import re
 
 import numpy as np
 
-from pyfr.dsl.codegen import CodeGenerator
+from pyfr.dsl.codegen import BaseCodeGenerator
 from pyfr.dsl.nodes import Ternary
 
 
@@ -20,7 +20,7 @@ _npeval_syms = {
 }
 
 
-class NPEvalCodeGenerator(CodeGenerator):
+class NPEvalCodeGenerator(BaseCodeGenerator):
     def _generate_expr(self, expr):
         match expr:
             # Select between the branches of a conditional point by point

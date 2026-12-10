@@ -1,4 +1,4 @@
-from pyfr.dsl.codegen import CodeGenerator
+from pyfr.dsl.codegen import BaseCodeGenerator
 from pyfr.dsl.lexer import Lexer
 from pyfr.dsl.parser import Parser
 from pyfr.dsl.rewriter import (FloatSuffixer, Rewriter, parse_expr,

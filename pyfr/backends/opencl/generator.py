@@ -1,8 +1,7 @@
-from pyfr.backends.base.generator import (BaseCodeGenerator,
-                                          BaseGPUKernelGenerator)
+from pyfr.backends.base.generator import BaseGPUKernelGenerator, CCodeGenerator
 
 
-class OpenCLCodeGenerator(BaseCodeGenerator):
+class OpenCLCodeGenerator(CCodeGenerator):
     region_markers = {
         'fp-precise': ('#ifdef __clang__\n'
                        '_Pragma("clang fp reassociate(off) contract(off)")\n'

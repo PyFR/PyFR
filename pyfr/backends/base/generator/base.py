@@ -7,7 +7,7 @@ from pyfr.backends.base.generator.dot import DotLowering
 from pyfr.backends.base.generator.lanes import RowLanes, make_lanemodel
 from pyfr.backends.base.mathfns import MathFnLowering
 from pyfr.dsl.ad import ADLowering
-from pyfr.dsl.codegen import CodeGenerator
+from pyfr.dsl.codegen import BaseCodeGenerator
 from pyfr.dsl.nodes import (C_FUNCS, Assign, Binary, Call, DSLCall, DSLVar,
                             ExprStmt, Index, Int, Program, Region, Unary, Var,
                             VarDecl, walk_ast)
@@ -29,7 +29,7 @@ def _rule(tpl, **preconds):
     return proto, nidx, nvars, preconds
 
 
-class BaseCodeGenerator(CodeGenerator):
+class CCodeGenerator(BaseCodeGenerator):
     # C spellings of the functions the DSL knows by their bare names
     func_names = {v: k for k, v in C_FUNCS.items()}
 
@@ -39,7 +39,7 @@ class BaseKernelGenerator:
     bytes_inflight = 64
 
     # Code generator class used to render the AST
-    codegen_cls = BaseCodeGenerator
+    codegen_cls = CCodeGenerator
 
     # Lane model class of the two dimensional kernels
     rowlanes_cls = RowLanes
