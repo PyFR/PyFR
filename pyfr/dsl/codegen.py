@@ -6,15 +6,15 @@ from pyfr.dsl.nodes import (ArrayInit, Assign, Binary, Block, Break, Call,
                             PRECEDENCE, RIGHT_ASSOC)
 
 
-class CodeGenerator:
+class BaseCodeGenerator:
     _exprs = (Assign, Binary, Call, Cast, DSLCall, DSLVar, Float, Index, Int,
               Postfix, String, Ternary, Unary, Var)
 
     # Anything which is not an operator never needs parenthesising
     _non_op_prec = max(PRECEDENCE.values(), default=0) + 1
 
-    # C spellings for the functions we also accept under their bare names
-    _func_canon = {'abs': 'fabs', 'min': 'fmin', 'max': 'fmax'}
+    # Spellings of the functions a backend knows by another name
+    func_names = {}
 
     # Binary operators which have a compound assignment form
     _compound = frozenset(op[:-1] for op in COMPOUND_ASSIGN)
@@ -323,7 +323,7 @@ class CodeGenerator:
             case Call(Var(name), args):
                 astr = ', '.join(self._generate_subexpr(a) for a in args)
 
-                return f'{self._func_canon.get(name, name)}({astr})'
+                return f'{self.func_names.get(name, name)}({astr})'
             case Call(func, args):
                 astr = ', '.join(self._generate_subexpr(a) for a in args)
 
