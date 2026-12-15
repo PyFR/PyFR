@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 
-from pyfr.dsl import CodeGenerator, Simplifier, parse_expr
+from pyfr.dsl import BaseCodeGenerator, Simplifier, parse_expr
 from pyfr.dsl.derivs import Differentiator
 from pyfr.dsl.nodes import Float, Int, Var, walk_expr
 from pyfr.dsl.rewriter import rename_vars
@@ -452,7 +452,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         if not intg.isrestart:
             self._transform_ics(intg)
 
-        gen = CodeGenerator().generate
+        gen = BaseCodeGenerator().generate
 
         def texts(kind, comps):
             return [gen(m.kin[f'frame_{kind}_{c}']) for c in comps]
@@ -486,7 +486,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
     def _body_frame(self, kin, pos):
         ndims = self.ndims
         comps, vkeys = 'xyz'[:ndims], 'uvw'[:ndims]
-        simp, gen = Simplifier().simplify_fully, CodeGenerator().generate
+        simp, gen = Simplifier().simplify_fully, BaseCodeGenerator().generate
 
         subs = {f'X{i}': Float(v) for i, v in enumerate(self.origin.tolist())}
         subs |= {f'P{i}': p for i, p in enumerate(pos)}
