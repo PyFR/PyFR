@@ -4,8 +4,8 @@ from pyfr.solvers.euler.elements import BaseFluidElements
 
 
 class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
-    # Use the density field for shock sensing
-    shockvar = 'rho'
+    # Use the pressure and density fields for shock sensing
+    shockvars = ('p', 'rho')
 
     @classmethod
     def stats_tables(cls, cfg):

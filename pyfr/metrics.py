@@ -118,6 +118,15 @@ class MeshMetrics:
     def jinv_at(self, name):
         return self.smat_at(name) / self.djac_at(name)[:, None]
 
+    @cached_property
+    def mean_jinv(self):
+        wts = self.shape.ubasis.invvdm[:, 0]
+        vwts = wts[:, None]*self.djac_at('upts')
+
+        # Average the inverse Jacobian over the volume of each element
+        jinv = np.einsum('im,jikm->jkm', vwts, self.jinv_at('upts'))
+        return jinv / vwts.sum(axis=0)
+
     def widths_at(self, name):
         norms = np.array(self.shape.facenorms)
         rwidths = np.ptp(norms @ np.array(self.shape.linspts).T, axis=1)

@@ -8,6 +8,7 @@ from pyfr.solvers.navstokes.inters import (NavierStokesBaseBCInters,
 class NavierStokesSystem(BaseAdvectionDiffusionSystem):
     name = 'navier-stokes'
     ef_solver = 'euler'
+    av_solver = 'navstokes'
 
     elementscls = NavierStokesElements
     intinterscls = NavierStokesIntInters

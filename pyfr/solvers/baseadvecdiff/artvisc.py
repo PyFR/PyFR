@@ -59,17 +59,18 @@ class ArtificialViscosity(BaseShockCapturing):
 
         # Register kernel templates
         kprefix = 'pyfr.solvers.baseadvecdiff.kernels'
-        backend.pointwise.register(f'{kprefix}.shocksensor')
         backend.pointwise.register(f'{kprefix}.avfill')
 
-        # AV config constants
-        c_av = cfg.items_as('solver-artificial-viscosity', float)
+        # Register the sensor kernel templates of the system
+        kprefix = f'pyfr.solvers.{system.av_solver}.kernels'
+        backend.pointwise.register(f'{kprefix}.shockvars')
+        backend.pointwise.register(f'{kprefix}.shocksensor')
 
         # Per-element-type setup
         self.artvisc_fpts = {}
         self._vtx_views = {}
         for etype, eles in system.ele_map.items():
-            self._setup_etype(etype, eles, mesh, c_av)
+            self._setup_etype(etype, eles, mesh, cfg)
 
         # Commit the flux point buffers so interface views can be built
         backend.commit_extent(self._fpts_ext)
@@ -78,7 +79,7 @@ class ArtificialViscosity(BaseShockCapturing):
         self._setup_interfaces(system)
         self._setup_mpi()
 
-    def _setup_etype(self, etype, eles, mesh, c_av):
+    def _setup_etype(self, etype, eles, mesh, cfg):
         be = self._be
         shape = eles.shape
         nverts = len(shape.linspts)
@@ -106,7 +107,7 @@ class ArtificialViscosity(BaseShockCapturing):
         vtx_view = self._setup_vtx_views(etype, eles, mesh, nverts, vnodes)
 
         # Register kernel factories
-        self._setup_kernels(eles, vtx_view, c_av, nverts, vnodes, linbasis,
+        self._setup_kernels(eles, vtx_view, cfg, nverts, vnodes, linbasis,
                             artvisc_fpts)
 
         # Set us as the shock capturing scheme
@@ -135,13 +136,15 @@ class ArtificialViscosity(BaseShockCapturing):
 
         return vtx_view
 
-    def _setup_kernels(self, eles, vtx_view, c_av, nverts, vnodes, linbasis,
+    def _setup_kernels(self, eles, vtx_view, cfg, nverts, vnodes, linbasis,
                        artvisc_fpts):
         be = self._be
+        nupts, neles, ub = eles.nupts, eles.neles, eles.shape.ubasis
 
         # Sensor template arguments
-        tplargs_sensor = self._sensor_tplargs(eles, c_av)
+        tplargs_sensor = self._sensor_tplargs(eles, cfg)
         tplargs_sensor['nverts'] = nverts
+        nsvars = len(eles.shockvars)
 
         # Avfill template arguments
         tplargs_avfill = dict(
@@ -149,12 +152,38 @@ class ArtificialViscosity(BaseShockCapturing):
             av_op=linbasis.nodal_basis_at(eles.shape.fpts).tolist()
         )
 
+        # Scale the mean inverse Jacobians by the smallest element widths
+        h = eles.metrics.widths_at('upts').min(axis=(0, 1))
+        h_mat = be.const_matrix(h[None], tags={'align'})
+        hjinv_mat = be.const_matrix(h*eles.metrics.mean_jinv, tags={'align'})
+
+        # Build the modal transform and mean reference gradient operators
+        cent = np.mean(linbasis.pts, axis=0)[None]
+        gop = linbasis.jac_nodal_basis_at(cent)[..., 0] @ ub.proj_to(linbasis)
+        invvdm_mat = be.const_matrix(ub.invvdm.T)
+        gop_mat = be.const_matrix(gop.T, tags={'align'})
+
+        # Allocate indicator and modal scratch buffers in the AV extent
+        s_upts = be.matrix((nupts, nsvars, neles), tags={'align'},
+                           extent=self._fpts_ext)
+        s_modes = be.matrix((nupts, nsvars, neles), tags={'align'},
+                            extent=self._fpts_ext)
+
         # Register kernel factories on elements
         def shocksensor_kern(uin):
-            return be.kernel(
-                'shocksensor', tplargs=tplargs_sensor, dims=[eles.neles],
-                u=eles.scal_upts[uin], vtx=vtx_view
+            u = eles.scal_upts[uin]
+            fill = be.kernel(
+                'shockvars', tplargs=tplargs_sensor, dims=[nupts, neles],
+                u=u, s=s_upts
             )
+            transform = be.kernel('mul', invvdm_mat, s_upts, out=s_modes)
+            sense = be.kernel(
+                'shocksensor', tplargs=tplargs_sensor, dims=[neles],
+                sm=s_modes, u=u, mean_wts=eles.mean_wts, gop=gop_mat,
+                hjinv=hjinv_mat, h=h_mat, artvisc_vtx=vtx_view
+            )
+
+            return be.ordered_meta_kernel([fill, transform, sense])
 
         def avfill_kern():
             return be.kernel(
@@ -179,35 +208,23 @@ class ArtificialViscosity(BaseShockCapturing):
         vidxs = np.searchsorted(nidxs, vnodes.ravel())
         return vtx[vidxs].reshape(vnodes.shape)
 
-    def _sensor_tplargs(self, eles, c_av):
-        shockvar = eles.convars.index(eles.shockvar)
+    def _sensor_tplargs(self, eles, cfg):
+        # AV config constants
+        sect = 'solver-artificial-viscosity'
 
         uborder = eles.shape.ubasis.order
         mode_degs = eles.shape.ubasis.order_degrees
 
         ind_modes = [uborder > 0 and d == uborder for d in mode_degs]
 
-        ndeg = uborder + 1
-
-        if uborder >= 2:
-            fit_degs = np.arange(1.0, ndeg)
-            x = np.log(fit_degs)
-            s_weights = np.linalg.pinv(np.vander(x, 2))[0].tolist()
-
-            # Perfect modal decay |b_d|^2 ~ d^-2p normalised to unit energy
-            bd2 = fit_degs**(-2*uborder)
-            baseline_decay = (bd2 / bd2.sum()).tolist()
-        else:
-            s_weights = None
-            baseline_decay = None
-
-        return dict(
-            nvars=eles.nvars, nupts=eles.nupts, svar=shockvar,
-            c=c_av, order=eles.shape.order, ind_modes=ind_modes,
-            invvdm=eles.shape.ubasis.invvdm.T,
-            mode_degs=mode_degs, ndeg=ndeg, s_weights=s_weights,
-            baseline_decay=baseline_decay
-        )
+        return {
+            'ndims': eles.ndims, 'nvars': eles.nvars, 'nupts': eles.nupts,
+            'order': eles.shape.order, 'ind_modes': ind_modes,
+            'c': cfg.items_as('constants', float),
+            'max_artvisc': cfg.getfloat(sect, 'max-artvisc', 0.5),
+            's0': cfg.getfloat(sect, 's0', 0.01),
+            'kappa': cfg.getfloat(sect, 'kappa', 1.5)
+        }
 
     def _setup_interfaces(self, system):
         # Create artvisc_fpts views on interfaces for comm_flux

@@ -4,23 +4,21 @@
 
 Parameterises artificial viscosity for shock capturing with
 
-1. ``max-artvisc`` --- maximum artificial viscosity:
+1. ``max-artvisc`` --- maximum artificial viscosity coefficient:
 
-    *float*
+    *float* (default ``0.5``)
 
 2. ``s0`` --- sensor cut-off:
 
-    *float*
+    *float* (default ``0.01``)
 
 3. ``kappa`` --- sensor range:
 
-    *float*
+    *float* (default ``1.5``)
 
 Example:
 
 .. code-block:: ini
 
     [solver-artificial-viscosity]
-    max-artvisc = 0.01
-    s0 = 0.01
-    kappa = 5.0
+    max-artvisc = 0.5
