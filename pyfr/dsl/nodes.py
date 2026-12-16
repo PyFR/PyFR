@@ -385,3 +385,7 @@ def walk_expr(expr):
 
     for c in expr_children(expr):
         yield from walk_expr(c)
+
+
+def free_vars(expr):
+    return {n.name for n in walk_expr(expr) if isinstance(n, Var)}

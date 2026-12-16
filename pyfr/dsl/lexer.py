@@ -42,12 +42,15 @@ class Token:
 
 
 class Lexer:
-    def __init__(self, src, types=()):
+    def __init__(self, src, types=(), plain=False):
         self.src = src
 
         # Kinds of the reserved words, with keywords being their own kind
-        self.kinds = dict(zip(_KEYWORDS, _KEYWORDS))
-        self.kinds |= dict.fromkeys(_TYPES | set(types), 'TYPE')
+        if plain:
+            self.kinds = {}
+        else:
+            self.kinds = dict(zip(_KEYWORDS, _KEYWORDS))
+            self.kinds |= dict.fromkeys(_TYPES | set(types), 'TYPE')
 
     def __iter__(self):
         kinds = self.kinds

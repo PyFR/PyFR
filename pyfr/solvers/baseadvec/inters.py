@@ -3,8 +3,7 @@ import math
 
 import numpy as np
 
-from pyfr.dsl import parse_expr
-from pyfr.dsl.nodes import Var, walk_expr
+from pyfr.dsl import free_vars, parse_expr
 from pyfr.exprs import npeval
 from pyfr.nputil import fuzzysort
 from pyfr.solvers.base import BaseInters
@@ -182,8 +181,7 @@ class BaseAdvectionBCInters(ShockCapturingMixin, BaseInters):
 
     @staticmethod
     def _expr_vars(ex):
-        nodes = walk_expr(parse_expr(ex))
-        return {n.name for n in nodes if isinstance(n, Var)}
+        return free_vars(parse_expr(ex))
 
     @property
     def _curr_exprs(self):

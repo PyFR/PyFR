@@ -4,8 +4,8 @@ from pyfr.dsl.nodes import (DSLVar, Float, Transformer, Var, VarDecl,
 from pyfr.dsl.parser import Parser
 
 
-def parse_expr(code):
-    p = Parser(Lexer(code))
+def parse_expr(code, plain=False):
+    p = Parser(Lexer(code, plain=plain))
     expr = p.expression(0)
 
     # Trailing tokens would otherwise be silently discarded
