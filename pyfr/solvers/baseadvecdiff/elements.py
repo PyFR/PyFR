@@ -21,8 +21,8 @@ class BaseAdvectionDiffusionElements(BaseAdvectionElements):
 
         return bufs
 
-    def set_backend(self, backend, nonce):
-        super().set_backend(backend, nonce)
+    def set_backend(self, backend, defs, nonce):
+        super().set_backend(backend, defs, nonce)
 
         # Ensure we point to the correct gradient array
         if self.shape.fpts_in_upts:

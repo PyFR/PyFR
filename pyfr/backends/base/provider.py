@@ -5,6 +5,7 @@ import types
 
 import numpy as np
 
+from pyfr.backends.base.makoutil import define
 from pyfr.cache import memoize
 
 
@@ -149,11 +150,33 @@ class BaseKernelProvider:
                 self._bench_write(m, buf)
 
 
+class _KernelDefs:
+    def __init__(self, macros, externs, values):
+        self.macros = dict(macros)
+        self.externs = dict(externs)
+        self.values = dict(values)
+
+    def macro(self, name, params, outs, dtype='fpdtype_t'):
+        self.macros[name] = define(params, outs, dtype)
+
+    def extern(self, name, spec, value=None):
+        self.externs[name] = spec
+
+        if value is not None:
+            self.values[name] = value
+
+    def copy(self):
+        return _KernelDefs(self.macros, self.externs, self.values)
+
+
 class BasePointwiseKernelProvider(BaseKernelProvider):
     kernel_generator_cls = None
 
+    def make_defs(self):
+        return _KernelDefs({}, {}, {})
+
     @memoize
-    def _render_kernel(self, name, mod, extrns, tplargs, tangent):
+    def _render_kernel(self, name, mod, extrns, tplargs, tangent, macros):
         # Copy the provided argument list
         tplargs = dict(tplargs)
 
@@ -165,7 +188,7 @@ class BasePointwiseKernelProvider(BaseKernelProvider):
         tplargs['_tangent'] = {name: tangent}
 
         # Macro definitions
-        tplargs['_macros'] = {}
+        tplargs['_macros'] = dict(macros)
 
         # External kernel arguments dictionary
         tplargs['_extrns'] = extrns
@@ -228,16 +251,19 @@ class BasePointwiseKernelProvider(BaseKernelProvider):
                 return
 
         # Generate the kernel providing method
-        def kernel_meth(self, tplargs, dims, extrns={}, tangent={},
-                        **kwargs):
+        def kernel_meth(self, tplargs, dims, tangent={},
+                        defs=_KernelDefs({}, {}, {}), **kwargs):
             # Render the source of kernel
             src, ndim, argn, argt, meta = self._render_kernel(
-                name, mod, extrns, tplargs, tangent
+                name, mod, defs.externs, tplargs, tangent, defs.macros
             )
 
             # Compile the kernel
             argtypes = [t for _, ts in argt for t in ts]
             fun = self._build_kernel(name, src, argtypes, meta['regions'])
+
+            # Supply the values of the externs alongside the given arguments
+            kwargs = defs.values | kwargs
 
             # Process the argument list
             args = self._build_args(len(dims), argn, argt, kwargs)

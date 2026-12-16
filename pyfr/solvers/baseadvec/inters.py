@@ -135,7 +135,7 @@ class BaseAdvectionBCInters(ShockCapturingMixin, BaseInters):
         self._pnorm_lhs = self._const_mat(lhs, 'get_pnorms_for_inters')
 
         # Make the simulation time available inside kernels
-        self.set_external('t', 'scalar fpdtype_t')
+        self.defs.extern('t', 'scalar fpdtype_t')
 
         # Track the config expressions and how plugins have rewritten them
         self._cfg_exprs = {}
@@ -192,16 +192,16 @@ class BaseAdvectionBCInters(ShockCapturingMixin, BaseInters):
     def _set_expr_externs(self, exprs, externs={}):
         names = set().union(*map(self._expr_vars, exprs.values()))
 
-        if 'ploc' in names and 'ploc' not in self._external_args:
+        if 'ploc' in names and 'ploc' not in self.defs.externs:
             spec = f'in fpdtype_t[{self.ndims}]'
             value = self._const_mat(self.lhs, 'get_ploc_for_inters')
 
-            self.set_external('ploc', spec, value=value)
+            self.defs.extern('ploc', spec, value=value)
 
         # Declare those plugin externs which the expressions reference
         for name, (spec, value) in externs.items():
             if name in names:
-                self.set_external(name, spec, value=value)
+                self.defs.extern(name, spec, value=value)
 
     def rewrite_exprs(self, fn=None, externs={}):
         # Let the plugin rewrite the expressions of this boundary
@@ -222,7 +222,7 @@ class BaseAdvectionBCInters(ShockCapturingMixin, BaseInters):
         self._set_expr_externs(self._curr_exprs, self._plugin_externs)
 
     def check_exprs(self):
-        known = set(self._external_args)
+        known = set(self.defs.externs)
 
         # Ensure the expressions only reference kernel arguments
         for k, ex in self._curr_exprs.items():

@@ -195,8 +195,8 @@ class PhysicalAdvectionOperators(BaseAdvectionOperators):
     basis_types = ('polynomial', 'rational')
     physop_names = ('div', 'corr')
 
-    def set_backend(self, backend, nonce):
-        super().set_backend(backend, nonce)
+    def set_backend(self, backend, defs, nonce):
+        super().set_backend(backend, defs, nonce)
 
         # Register the kernel which applies the per-element operators
         self._be.pointwise.register('pyfr.solvers.baseadvec.kernels.physapply')

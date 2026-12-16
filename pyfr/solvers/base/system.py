@@ -49,6 +49,15 @@ class BaseSystem:
         self.ndims = mesh.ndims
         self.nvars = len(convars)
 
+        # Register any common macros provided by the elements class
+        self.defs = backend.pointwise.make_defs()
+        for name, args in self.elementscls.macros(mesh.ndims, cfg).items():
+            self.defs.macro(name, *args)
+
+        # Pass the constants these refer to as scalar kernel arguments
+        for name, value in self.elementscls.externs(cfg).items():
+            self.defs.extern(name, 'scalar fpdtype_t', value=value)
+
         # Obtain a nonce to uniquely identify this system
         self.nonce = nonce = str(next(self._nonce_seq))
 
@@ -216,7 +225,7 @@ class BaseSystem:
 
         # Allocate these elements on the backend
         for ele in eles:
-            ele.set_backend(self.backend, nonce)
+            ele.set_backend(self.backend, self.defs, nonce)
 
         return eles, elemap, ics
 

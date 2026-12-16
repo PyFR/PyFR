@@ -52,6 +52,14 @@ class BaseElements:
         return {}
 
     @staticmethod
+    def macros(ndims, cfg):
+        return {}
+
+    @staticmethod
+    def externs(cfg):
+        return {}
+
+    @staticmethod
     def con_is_admissible(cons, cfg):
         # Absent an equation of state every state is admissible
         return np.ones(np.shape(cons[0]), dtype=bool)
@@ -242,8 +250,9 @@ class BaseElements:
         else:
             return klist[0]
 
-    def set_backend(self, backend, nonce):
+    def set_backend(self, backend, defs, nonce):
         self._be = backend
+        self.defs = defs
 
         # If we are doing gradient fusion
         self.grad_fusion = not (self._be.blocks or self.fluxaa)

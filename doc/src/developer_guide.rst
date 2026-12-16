@@ -378,3 +378,18 @@ substitutes a Python expression, while ``% if`` and ``% for`` select or
 generate source before the backend compiler sees it.  Existing templates
 under ``pyfr/solvers`` and ``pyfr/backends`` are the reference for
 supported usage.
+
+Shared Definitions
+^^^^^^^^^^^^^^^^^^
+
+A relation needed by both kernels and NumPy is written once as a Python
+function: given arrays it evaluates them and given symbols from
+``pyfr.exprs.syms`` it returns expressions.  Element classes list these
+in ``macros`` and kernels expand the outputs they need with
+``${pyfr.expand('name', 'u', out='v')}``.  Within a relation
+``pyfr.exprs.let`` holds an intermediate in a kernel temporary and
+``numpy.where`` selects between two values, both of which are always
+evaluated.  ``pyfr.exprs.tangent`` differentiates a relation along a
+direction and ``pyfr.exprs.Tangent`` does so once for repeated use on
+arrays.  Kernels requested with ``defs=`` can expand these and are passed
+those constants returned from ``externs`` which their bodies refer to.

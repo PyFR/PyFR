@@ -1,6 +1,7 @@
 from collections import namedtuple
 from collections.abc import Iterable
-from inspect import signature
+import functools as ft
+from inspect import Parameter, Signature, signature
 import itertools as it
 import re
 
@@ -12,6 +13,7 @@ from pyfr.dsl.codegen import BaseCodeGenerator
 from pyfr.dsl.nodes import Var, VarDecl, walk_ast
 from pyfr.dsl.rewriter import parse_expr, parse_program, rename_vars
 from pyfr.dsl.types import INT_TYPES
+from pyfr.exprs import Sym, syms
 import pyfr.nputil as nputil
 import pyfr.util as util
 
@@ -117,7 +119,7 @@ def compadd(context, *, hi, lo, inc, ohi, olo=None):
     return _fp_precise(body)
 
 
-Macro = namedtuple('Macro', ['params', 'externs', 'argsig', 'caller', 'id'])
+Macro = namedtuple('Macro', ['params', 'externs', 'argsig', 'body', 'id'])
 
 
 def mfilttag(source):
@@ -172,8 +174,8 @@ def macro(context, name, params, externs='', id=''):
     argsig = signature(context['caller'].body)
 
     # Register the macro with an empty ids set
-    context['_macros'][name] = Macro(params, externs, argsig,
-                                     context['caller'].body, id)
+    body = ft.partial(capture, context, context['caller'].body)
+    context['_macros'][name] = Macro(params, externs, argsig, body, id)
     return ''
 
 
@@ -217,7 +219,7 @@ def expand(context, name, /, *args, **kwargs):
 
     # Call macro callable with Python data
     try:
-        body = capture(context, mdef.caller, **pyparams)
+        body = mdef.body(**pyparams)
     except Exception as e:
         raise ExceptionGroup(f'In macro: {name}', [e]) from None
 
@@ -325,6 +327,38 @@ def kernel(context, name, ndim, kargs={}, coop=None, **kwargs):
 
     # Render and return the complete kernel
     return kern.render()
+
+
+def _assign(params, outs, dtype, **targets):
+    # Reject targets which name a parameter of the macro
+    for p, t in it.product(params, targets.values()):
+        if re.search(rf'\b{p}\b', t):
+            raise ValueError(f'Output {t!r} clashes with parameter {p!r}')
+
+    # Assign each output asked for to its component of the target given
+    rhs = [np.array(outs[o]) for o in targets]
+    lhs = [np.array(syms(t, *r.shape)) for t, r in zip(targets.values(), rhs)]
+    fmt = '\n'.join(f'{t} = {{}};' for a in lhs for t in a.flat)
+    stmts = Sym.apply(fmt, *[v for a in rhs for v in a.flat])
+
+    # Declare the temporaries the values depend on ahead of them
+    decls = [f'{dtype} {n} = {v};' for n, v in stmts.lets.items()]
+
+    return '\n'.join([*decls, stmts.expr])
+
+
+def define(params, outs, dtype='fpdtype_t'):
+    params = [p.strip() for p in params.split(',')]
+
+    # Take the targets of the outputs an expansion asks for by name
+    kind = Parameter.POSITIONAL_OR_KEYWORD
+    argsig = Signature([Parameter(o, kind, default=None) for o in outs])
+
+    # Have the macro expand to the assignments of those outputs
+    body = ft.partial(_assign, params, outs, dtype)
+    id = util.digest(body(**dict(zip(outs, outs))))
+
+    return Macro(params, [], argsig, body, id)
 
 
 def alias(context, name, func):

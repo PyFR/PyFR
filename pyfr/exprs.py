@@ -3,9 +3,13 @@ import operator as op
 import re
 
 import numpy as np
+from numpy.lib.mixins import NDArrayOperatorsMixin
 
-from pyfr.dsl import parse_expr
+from pyfr.dsl import Simplifier, parse_expr
+from pyfr.dsl.derivs import Differentiator
 from pyfr.dsl.nodes import Binary, Call, Number, Ternary, Unary, Var
+from pyfr.dsl.types import FLOAT_TYPES, Environment
+from pyfr.util import digest
 
 
 class ExprEvaluator:
@@ -82,11 +86,15 @@ class ExprEvaluator:
         return [vals[i] for i in self._outs]
 
     def _parse(self, expr, env, nodes):
-        for n, t in self._toks.items():
-            if n in expr:
-                expr = re.sub(rf'\b{re.escape(n)}\b', t, expr)
+        # Parse the expression unless it has been already
+        if isinstance(expr, str):
+            for n, t in self._toks.items():
+                if n in expr:
+                    expr = re.sub(rf'\b{re.escape(n)}\b', t, expr)
 
-        return self._bind(parse_expr(expr, plain=True), env, nodes)
+            expr = parse_expr(expr, plain=True)
+
+        return self._bind(expr, env, nodes)
 
     def _bind(self, e, env, nodes):
         # Share structurally identical subexpressions
@@ -115,6 +123,171 @@ class ExprEvaluator:
         # Bind the operands ahead of the operation itself
         args = [self._bind(a, env, nodes) for a in operands]
         return node(fn, *args)
+
+
+class Sym(NDArrayOperatorsMixin):
+    # Forms kernels give the operators NumPy applies as functions
+    fmts = {
+        np.add: '({} + {})', np.subtract: '({} - {})',
+        np.multiply: '({}*{})', np.divide: '({}/{})', np.negative: '(-{})',
+        np.less: '({} < {})', np.less_equal: '({} <= {})',
+        np.greater: '({} > {})', np.greater_equal: '({} >= {})',
+        np.bitwise_and: '({} && {})', np.bitwise_or: '({} || {})'
+    }
+
+    def __init__(self, expr, lets={}):
+        self.expr, self.lets = expr, lets
+
+    def __str__(self):
+        return self.expr
+
+    @classmethod
+    def apply(cls, fmt, *args):
+        # Leave operations on differentiated values to them
+        if any(isinstance(a, Dual) for a in args):
+            return NotImplemented
+
+        # Take plain numbers as literals
+        args = [a if isinstance(a, cls) else cls(repr(float(a))) for a in args]
+
+        # Carry forward the named values the operands depend on
+        lets = {}
+        for a in args:
+            for name, val in a.lets.items():
+                if lets.setdefault(name, val).expr != val.expr:
+                    raise ValueError(f'Conflicting definitions of {name}')
+
+        return cls(fmt.format(*args), lets)
+
+    def __bool__(self):
+        raise TypeError('Symbols have no truth value')
+
+    def __radd__(self, lhs):
+        # Let the builtin sum start from zero
+        return self if lhs == 0 else self.apply('({} + {})', lhs, self)
+
+    def __array_ufunc__(self, ufunc, method, *args):
+        esyms = ExprEvaluator.syms
+        fns = {fn: n for n, fn in esyms.items() if callable(fn)}
+
+        # Apply an operator in the form kernels give it
+        if ufunc in self.fmts:
+            return self.apply(self.fmts[ufunc], *args)
+        # Name a function as expressions do
+        elif ufunc in fns:
+            fmt = ', '.join(['{}']*len(args))
+
+            return self.apply(f'{fns[ufunc]}({fmt})', *args)
+        else:
+            return NotImplemented
+
+    def __array_function__(self, func, types, args, kwargs):
+        # Select between two values according to a condition
+        if func is np.where:
+            return self.apply('({} ? {} : {})', *args)
+        else:
+            return NotImplemented
+
+
+class Dual(NDArrayOperatorsMixin):
+    # Take the operands to be of the type kernels compute in
+    env = Environment(FLOAT_TYPES['fpdtype_t'])
+
+    def __init__(self, val, dot):
+        self.val, self.dot = val, dot
+
+    @classmethod
+    def dots(cls, vals):
+        # Extract the derivatives from a collection of values
+        if isinstance(vals, dict):
+            return {k: cls.dots(v) for k, v in vals.items()}
+        elif isinstance(vals, list):
+            return [cls.dots(v) for v in vals]
+        elif isinstance(vals, cls):
+            return vals.dot
+        else:
+            return 0.0
+
+    @classmethod
+    def vals(cls, duals):
+        # Extract the values from a collection of differentiated values
+        if isinstance(duals, list):
+            return [cls.vals(v) for v in duals]
+        elif isinstance(duals, cls):
+            return duals.val
+        else:
+            return duals
+
+    def __array_ufunc__(self, ufunc, method, *args):
+        # Write the operation as kernels do in terms of named operands
+        xs = [f'x{i}' for i in range(len(args))]
+        expr = parse_expr(str(ufunc(*map(Sym, xs))), plain=True)
+
+        # Differentiate it by the rules kernels use
+        active = {x for x, a in zip(xs, args) if isinstance(a, Dual)}
+        diff = Differentiator(active, set(), set(), 'd{}'.format)
+        rule = Simplifier(self.env).simplify_fully(diff.diff(expr))
+
+        # Evaluate the operation and its derivative together
+        vals = dict(zip(xs, Dual.vals(list(args))))
+        dots = {f'd{x}': Dual.dots(a) for x, a in zip(xs, args)}
+        val, dot = ExprEvaluator([expr, rule])(vals | dots)
+
+        # Hand back a result which does not vary as a plain value
+        return val if isinstance(rule, Number) else Dual(val, dot)
+
+    def __array_function__(self, func, types, args, kwargs):
+        # Differentiate a function as an operator
+        return self.__array_ufunc__(func, '__call__', *args)
+
+
+def tangent(fn, x, dx):
+    # Evaluate the derivatives of a function along a direction
+    return Dual.dots(fn([Dual(v, dv) for v, dv in zip(x, dx)]))
+
+
+class Tangent:
+    def __init__(self, fn, n):
+        self._names = [f'{p}{i}' for p in ('x', 'dx') for i in range(n)]
+        vars = [Sym(v) for v in self._names]
+
+        # Differentiate the function in terms of symbols
+        outs = np.array(tangent(fn, vars[:n], vars[n:]))
+        self._shape = outs.shape
+        outs = [Sym.apply('{}', v) for v in outs.flat]
+
+        # Evaluate the derivatives and the values they share together
+        defs = {k: v.expr for o in outs for k, v in o.lets.items()}
+        self._eval = ExprEvaluator([o.expr for o in outs], defs)
+
+    def __call__(self, x, dx):
+        vals = self._eval(dict(zip(self._names, [*x, *dx])))
+
+        return vals if self._shape else vals[0]
+
+
+def syms(name, *shape):
+    # Name each component of an array after its indices
+    if shape:
+        n, *shape = shape
+        return [syms(f'{name}[{i}]', *shape) for i in range(n)]
+    else:
+        return Sym(name)
+
+
+def let(name, val):
+    match val:
+        # Name a differentiated value and its derivative alike
+        case Dual():
+            return Dual(let(name, val.val), let(f'd{name}', val.dot))
+        # Have kernels hold a symbolic value in a temporary of the given name
+        case Sym():
+            # Tell the values given one name apart by their expressions
+            name = f'{name}_{digest(val.expr)[:8]}'
+
+            return Sym(name, val.lets | {name: val})
+        case _:
+            return val
 
 
 def subst_expr_vars(expr, subs):

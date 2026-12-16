@@ -9,10 +9,6 @@ class BaseAdvectionElements(ShockCapturingMixin, BaseElements):
     def __init__(self, *kargs, **kwargs):
         super().__init__(*kargs, **kwargs)
 
-        # Global kernel arguments
-        self._external_args = {}
-        self._external_vals = {}
-
         # Source term kernel arguments
         self._srctplargs = {
             'ndims': self.ndims,
@@ -49,14 +45,11 @@ class BaseAdvectionElements(ShockCapturingMixin, BaseElements):
         self._srctplargs['src_macros'].append((mod, name))
         self._srctplargs |= tplargs
 
-    def set_external(self, name, spec, value=None):
-        self._external_args[name] = spec
+    def set_backend(self, backend, defs, nonce):
+        super().set_backend(backend, defs, nonce)
 
-        if value is not None:
-            self._external_vals[name] = value
-
-    def set_backend(self, backend, nonce):
-        super().set_backend(backend, nonce)
+        # Global kernel arguments
+        self.srcdefs = defs.copy()
 
         kernels = self.kernels
 
@@ -99,10 +92,9 @@ class BaseAdvectionElements(ShockCapturingMixin, BaseElements):
 
         kernels['evalsrcmacros'] = lambda uin: self._be.kernel(
             'evalsrcmacros', tplargs=self._srctplargs,
-            dims=[self.nupts, self.neles], extrns=self._external_args,
+            dims=[self.nupts, self.neles], defs=self.srcdefs,
             ploc=self.ploc_at('upts') if self._ploc_in_src_macros else None,
-            u=self.scal_upts[uin],
-            **self._external_vals
+            u=self.scal_upts[uin]
         )
 
     def _preserve_soln(self, uin, fout):
@@ -125,9 +117,9 @@ class BaseAdvectionElements(ShockCapturingMixin, BaseElements):
 
         return self._be.kernel(
             'negdivconf', tplargs=self._srctplargs | tplargs,
-            dims=[self.nupts, self.neles], extrns=self._external_args,
+            dims=[self.nupts, self.neles], defs=self.srcdefs,
             divconf=self._div_upts(uin, fout),
             ploc=self.ploc_at('upts') if self._ploc_in_src_macros else None,
             u=self.scal_upts[uin] if self._soln_in_src_macros else None,
-            **kw, **self._external_vals
+            **kw
         )

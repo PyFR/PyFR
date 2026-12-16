@@ -21,7 +21,7 @@ class TplargsMixin:
                              c=self.c, p_min=self.p_min)
 
         # Pass the viscosity as a kernel argument
-        self.set_external('mu', 'scalar fpdtype_t', value=self.c['mu'])
+        self.defs.extern('mu', 'scalar fpdtype_t', value=self.c['mu'])
 
 
 class NavierStokesIntInters(TplargsMixin,
@@ -43,11 +43,10 @@ class NavierStokesIntInters(TplargsMixin,
             sc = self.shock_capturing
             return self._be.kernel(
                 'intcflux', tplargs=self._tplargs | sc.tplargs,
-                dims=[self.ninterfpts], extrns=self._external_args,
-                ul=self.scal_lhs, ur=self.scal_rhs,
+                dims=[self.ninterfpts], ul=self.scal_lhs, ur=self.scal_rhs,
                 gradul=self._vect_lhs, gradur=self._vect_rhs,
-                nl=self._pnorm_lhs, rmat=self._rotmat,
-                **self._external_vals, **sc.comm_flux_args(self)
+                nl=self._pnorm_lhs, rmat=self._rotmat, defs=self.defs,
+                **sc.comm_flux_args(self)
             )
 
         self.kernels['comm_flux'] = comm_flux
@@ -71,11 +70,9 @@ class NavierStokesMPIInters(TplargsMixin,
             sc = self.shock_capturing
             return self._be.kernel(
                 'mpicflux', tplargs=self._tplargs | sc.tplargs,
-                dims=[self.ninterfpts], extrns=self._external_args,
-                ul=self.scal_lhs, ur=self.scal_rhs,
+                dims=[self.ninterfpts], ul=self.scal_lhs, ur=self.scal_rhs,
                 gradul=self._vect_lhs, gradur=self._vect_rhs,
-                nl=self._pnorm_lhs, **self._external_vals,
-                **sc.comm_flux_args(self)
+                nl=self._pnorm_lhs, defs=self.defs, **sc.comm_flux_args(self)
             )
 
         self.kernels['comm_flux'] = comm_flux
@@ -96,17 +93,16 @@ class NavierStokesBaseBCInters(TplargsMixin, BaseAdvectionDiffusionBCInters):
 
         self.kernels['con_u'] = lambda: self._be.kernel(
             'bcconu', tplargs=self._tplargs, dims=[self.ninterfpts],
-            extrns=self._external_args, ulin=self.scal_lhs,
-            ulout=self._comm_lhs, nlin=self._pnorm_lhs,
-            **self._external_vals
+            ulin=self.scal_lhs, ulout=self._comm_lhs, nlin=self._pnorm_lhs,
+            defs=self.defs
         )
         def comm_flux():
             sc = self.shock_capturing
             return self._be.kernel(
                 'bccflux', tplargs=self._tplargs | sc.tplargs,
-                dims=[self.ninterfpts], extrns=self._external_args,
-                ul=self.scal_lhs, gradul=self._vect_lhs, nl=self._pnorm_lhs,
-                **self._external_vals, **sc.comm_flux_args(self)
+                dims=[self.ninterfpts], ul=self.scal_lhs,
+                gradul=self._vect_lhs, nl=self._pnorm_lhs, defs=self.defs,
+                **sc.comm_flux_args(self)
             )
 
         self.kernels['comm_flux'] = comm_flux
@@ -119,8 +115,8 @@ class NavierStokesBaseBCInters(TplargsMixin, BaseAdvectionDiffusionBCInters):
 
         return lambda: self._be.kernel(
             'bccent', tplargs=self._tplargs, dims=[self.ninterfpts],
-            extrns=self._external_args, entmin_lhs=entmin_lhs,
-            nl=self._pnorm_lhs, ul=self.scal_lhs, **self._external_vals
+            entmin_lhs=entmin_lhs, nl=self._pnorm_lhs, ul=self.scal_lhs,
+            defs=self.defs
         )
 
 
@@ -135,7 +131,7 @@ class NavierStokesNoSlpWallBCInters(NavierStokesBaseBCInters):
 
         # Correction of the normal gradient at the wall for a unit jump
         gcorr = self._const_mat(lhs, 'get_gcorr_for_inters')
-        self.set_external('gcorr', 'in fpdtype_t', value=gcorr)
+        self.defs.extern('gcorr', 'in fpdtype_t', value=gcorr)
 
 
 class NavierStokesNoSlpIsotWallBCInters(NavierStokesNoSlpWallBCInters):

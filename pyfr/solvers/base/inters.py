@@ -90,14 +90,7 @@ class BaseInters:
         self.mpireqs = {}
 
         # Global kernel arguments
-        self._external_args = {}
-        self._external_vals = {}
-
-    def set_external(self, name, spec, value=None):
-        self._external_args[name] = spec
-
-        if value is not None:
-            self._external_vals[name] = value
+        self.defs = first(elemap.values()).defs.copy()
 
     def side_perm(self, inter, with_perm=True):
         return self._perm if with_perm else Ellipsis

@@ -69,9 +69,8 @@ class EulerBaseBCInters(TplargsMixin, BaseAdvectionBCInters):
             sc = self.shock_capturing
             return self._be.kernel(
                 'bccflux', tplargs=self._tplargs | sc.tplargs,
-                dims=[self.ninterfpts], extrns=self._external_args,
-                ul=self.scal_lhs, nl=self._pnorm_lhs,
-                **self._external_vals, **sc.comm_flux_args(self)
+                dims=[self.ninterfpts], ul=self.scal_lhs, nl=self._pnorm_lhs,
+                defs=self.defs, **sc.comm_flux_args(self)
             )
 
         self.kernels['comm_flux'] = comm_flux
@@ -82,8 +81,8 @@ class EulerBaseBCInters(TplargsMixin, BaseAdvectionBCInters):
 
         return lambda: self._be.kernel(
             'bccent', tplargs=self._tplargs, dims=[self.ninterfpts],
-            extrns=self._external_args, entmin_lhs=entmin_lhs,
-            nl=self._pnorm_lhs, ul=self.scal_lhs, **self._external_vals
+            entmin_lhs=entmin_lhs, nl=self._pnorm_lhs, ul=self.scal_lhs,
+            defs=self.defs
         )
 
 
@@ -135,8 +134,8 @@ class ControlledBCMixin:
         opts = self._eval_opts(self._target_opts)
         self.target, self.alpha, self.eta = opts
 
-        self.set_external('ic', 'scalar fpdtype_t')
-        self.set_external('im', 'scalar fpdtype_t')
+        self.defs.extern('ic', 'scalar fpdtype_t')
+        self.defs.extern('im', 'scalar fpdtype_t')
 
         self.surf_int = SurfaceIntegrator(cfg, cfgsect, elemap, lhs)
 

@@ -20,7 +20,7 @@ class BaseSolverPlugin(InSituMixin, BasePlugin):
 
         for eles in intg.system.ele_map.values():
             for name in names:
-                eles.set_external(name, spec)
+                eles.srcdefs.extern(name, spec)
 
         intg.system.register_kernel_callback(names, self._extern_callback)
 

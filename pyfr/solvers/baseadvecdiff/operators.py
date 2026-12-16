@@ -61,8 +61,8 @@ class PhysicalAdvectionDiffusionOperators(BaseAdvectionDiffusionOperators,
                                           PhysicalAdvectionOperators):
     physop_names = ('div', 'corr', 'grad')
 
-    def set_backend(self, backend, nonce):
-        super().set_backend(backend, nonce)
+    def set_backend(self, backend, defs, nonce):
+        super().set_backend(backend, defs, nonce)
 
         # Register the kernel which corrects the gradients in physical space
         self._be.pointwise.register(

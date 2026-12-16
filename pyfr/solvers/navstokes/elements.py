@@ -53,8 +53,8 @@ class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
         }
 
         # Pass the viscosity as a kernel argument
-        extrns = {'mu': 'scalar fpdtype_t'}
-        mu = tplargs['c']['mu']
+        defs = self.defs.copy()
+        defs.extern('mu', 'scalar fpdtype_t', value=tplargs['c']['mu'])
 
         # Helpers
         r, s = self.mesh_regions, self._slice_mat
@@ -100,7 +100,7 @@ class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
             return self._make_sliced_kernel(
                 self._be.kernel(
                     'tflux', tplargs=tplargs | sc.tplargs | {'ktype': kt},
-                    dims=[npts, n], u=s(u, rgn), extrns=extrns, mu=mu, **kw,
+                    dims=[npts, n], u=s(u, rgn), defs=defs, **kw,
                     **sc.flux_args(self, rgn, pts)
                 )
                 for kt, n, rgn, kw in disf
