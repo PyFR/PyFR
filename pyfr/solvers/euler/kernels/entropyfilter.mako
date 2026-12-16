@@ -65,7 +65,7 @@
     }
 </%pyfr:macro>
 
-<%pyfr:macro name='apply_filter_single' params='up, f, d, p, e'>
+<%pyfr:macro name='apply_filter_single' params='up, f, entmin, dlim, plim, h'>
     // Start accumulation
     fpdtype_t ui[${nvars}];
 % for vidx in range(nvars):
@@ -85,7 +85,11 @@
         % endfor
     }
 
-    ${pyfr.expand('compute_entropy', 'ui', 'd', 'p', 'e' )};
+    // Compute the margin to the bounds, positive when the state meets them
+    fpdtype_t p;
+    fpdtype_t dg = fmax(entmin, 0.0)*fabs(ui[0])**${c['gamma']};
+    ${pyfr.expand('compute_pressure', 'ui', 'p')};
+    h = (ui[0] > dlim) ? p - plim - dg : -fabs(p) - plim - dg;
 </%pyfr:macro>
 
 <%pyfr:kernel name='entropyfilter' ndim='1'
@@ -139,7 +143,10 @@
         // Setup filter (solve for f = exp(-zeta))
         fpdtype_t f_low, f_high, fnew;
 
-        fpdtype_t d, p, e;
+        fpdtype_t h, h_low, h_high;
+
+        // Set the floors which the filtered density and pressure must exceed
+        fpdtype_t dlim = ${eps}*davg, plim = ${eps}*pavg;
 
         // Compute f on a rolling basis per solution point
         fpdtype_t up[${order+1}][${nvars}];
@@ -153,33 +160,54 @@
             % endfor
 
             // Compute constraints with current minimum f value
-            ${pyfr.expand('apply_filter_single', 'up', 'f', 'd', 'p', 'e')};
+            ${pyfr.expand('apply_filter_single', 'up', 'f', 'entmin',
+                          'dlim', 'plim', 'h_high')};
 
             // Update f if constraints aren't satisfied
-            if (d <= 0 || p <= 0 || e < entmin)
+            if (h_high < 0)
             {
                 // Set root-finding interval
-                f_high = f;
+                f_high = 1.0;
                 f_low = 0.0;
 
-                // Iterate filter strength with bisection algorithm
-                for (int iter = 0; iter < ${niters}; iter++)
+                // Compute constraints with the unfiltered point
+                ${pyfr.expand('apply_filter_single', 'up', 'f_high', 'entmin',
+                              'dlim', 'plim', 'h_high')};
+                h_low = 0;
+                int side = 0;
+
+                // Ask for no filtering if the unfiltered point is within bounds
+                f_low = (h_high >= 0) ? f_high : f_low;
+
+                // Find the largest bounds-preserving f with Illinois algorithm
+                for (int iter = 0; iter < ${niters} && h_high < 0; iter++)
                 {
-                    // Compute new guess using bisection
-                    fnew = 0.5*(f_low + f_high);
+                    // Bisect until bracketed, then use false position
+                    fnew = (h_low > 0) ? (f_low*h_high - f_high*h_low)/(h_high - h_low) : 0.5*(f_low + f_high);
 
                     // Compute filtered state
-                    ${pyfr.expand('apply_filter_single', 'up', 'fnew', 'd', 'p', 'e')};
+                    ${pyfr.expand('apply_filter_single', 'up', 'fnew',
+                                  'entmin', 'dlim', 'plim', 'h')};
 
                     // Update brackets
-                    if (d <= 0 || p <= 0 || e < entmin)
-                        f_high = fnew;
-                    else
+                    if (h >= 0)
+                    {
+                        h_high = (side == 1) ? 0.5*h_high : h_high;
                         f_low = fnew;
+                        h_low = h;
+                        side = 1;
+                    }
+                    else
+                    {
+                        h_low = (side == 2) ? 0.5*h_low : h_low;
+                        f_high = fnew;
+                        h_high = h;
+                        side = 2;
+                    }
                 }
 
                 // Set current minimum f as the bounds-preserving value
-                f = f_low;
+                f = fmin(f, f_low);
             }
         }
 

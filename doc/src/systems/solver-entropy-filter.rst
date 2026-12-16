@@ -26,7 +26,7 @@ Example:
 
     [solver-entropy-filter]
     e-tol = 1e-6
-    niters = 2
+    niters = 8
     formulation = nonlinear
 
 Used in the following Examples:

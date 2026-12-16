@@ -134,7 +134,7 @@ class EntropyFilter(BaseShockCapturing):
             'fpts_in_upts': fpts_in_upts, 'fpts_map': fpts_map,
             'eps': eps,
             'e_tol': cfg.getfloat('solver-entropy-filter', 'e-tol', 1e-6),
-            'niters': cfg.getfloat('solver-entropy-filter', 'niters', 2),
+            'niters': cfg.getfloat('solver-entropy-filter', 'niters', 8),
             'linearise': form == 'linearised',
             'ubdegs': ub.order_degrees,
         }
