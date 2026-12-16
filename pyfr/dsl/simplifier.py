@@ -1,5 +1,5 @@
 from collections import defaultdict
-from math import isfinite
+from math import gcd, isfinite
 
 from pyfr.dsl.nodes import (PRECISE_REGIONS, Assign, Binary, Call, Float,
                             Int, Number, Region, Ternary, Transformer, Unary,
@@ -276,8 +276,35 @@ class Simplifier(Transformer):
             # x/x -> 1 for floating point division
             case l, r if l == r and kind == 'float':
                 return Float(1.0)
+            case _, _ if kind == 'float':
+                return self._simplify_fdiv(expr)
             case _:
                 return expr
+
+    def _simplify_fdiv(self, expr):
+        cn, num = self._factors(expr.left)
+        cd, den = self._factors(expr.right)
+        nden = len(den)
+
+        # (a*d)/(d*b) -> a/b
+        for f in list(num):
+            if f in den:
+                num.remove(f)
+                den.remove(f)
+
+        # n/(d*d) -> n*(1/d)*(1/d)
+        if (k := gcd(*map(den.count, den))) > 1:
+            base = [f for i, f in enumerate(den) if den[:i].count(f) % k == 0]
+            rcp = Binary('/', Int(1), self._product(base))
+            if self._kind(rcp) == 'float':
+                num, den = num + [rcp]*k, []
+
+        # Rebuild the quotient from the factors which remain
+        if len(den) == nden:
+            return expr
+        else:
+            top = self._product([self._literal(cn), *num])
+            return Binary('/', top, self._product([self._literal(cd), *den]))
 
     def _simplify_pow(self, expr):
         match expr.left, expr.right:
