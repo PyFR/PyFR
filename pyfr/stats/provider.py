@@ -84,6 +84,14 @@ def name_tokens(expr):
         yield m[m.lastindex]
 
 
+def deriv_fields(exprs):
+    # Quantities whose gradients and Laplacians the expressions reference
+    gset = {n for e in exprs for n in re.findall(r'\bgrad_(\w+)_[xyz]\b', e)}
+    lset = {n for e in exprs for n in re.findall(r'\blap_(\w+)', e)}
+
+    return gset, lset
+
+
 class StatsTables:
     def __init__(self, tables, ndims, kind):
         self.ndims = ndims

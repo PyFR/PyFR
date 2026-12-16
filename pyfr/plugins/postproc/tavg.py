@@ -1,3 +1,4 @@
+from collections import defaultdict
 from functools import cached_property
 import re
 
@@ -5,11 +6,12 @@ import numpy as np
 
 from pyfr.exprs import npeval
 from pyfr.fields import FieldRecovery
+from pyfr.mpiutil import first_coll, get_comm_rank_root
 from pyfr.plugins.postproc.adapters import BoundaryPostProcData, PostProcData
 from pyfr.plugins.postproc.base import BasePostProcPlugin
 from pyfr.plugins.postproc.source import BaseDataSource
 from pyfr.stats import eval_exports, tavg_exprs
-from pyfr.stats.provider import name_tokens
+from pyfr.stats.provider import deriv_fields, name_tokens
 
 
 class TavgDataMixin:
@@ -121,6 +123,9 @@ class StatsFinalisePostProc(BasePostProcPlugin):
         else:
             self.fields = {n: [n] for n in self.derived}
 
+        # Quantities whose derivatives the outputs reference
+        self.grad_fields, self.lap_fields = deriv_fields(self.derived.values())
+
     def _dep_closure(self, want):
         # Close the requested names over their expression dependencies
         keep = {n for n in self.derived if n in want}
@@ -134,11 +139,6 @@ class StatsFinalisePostProc(BasePostProcPlugin):
         return keep
 
     @property
-    def needs_grads(self):
-        return any(re.search(r'\b(grad|lap)_', e)
-                   for e in self.derived.values())
-
-    @property
     def needs_gridh(self):
         return any(re.search(r'\bgrid_h', e) for e in self.derived.values())
 
@@ -146,8 +146,12 @@ class StatsFinalisePostProc(BasePostProcPlugin):
         subs = {n.removeprefix('avg-'): v for n, v in fields.items()
                 if n.startswith('avg-')}
 
+        # Select the hidden quantities whose derivatives are referenced
+        dnames = self.grad_fields | self.lap_fields
+        hidden = {n: e for n, e in self.hidden.items() if n in dnames}
+
         with np.errstate(divide='ignore', invalid='ignore'):
-            return {n: npeval(e, subs) for n, e in self.hidden.items()}
+            return {n: npeval(e, subs) for n, e in hidden.items()}
 
     def _process(self, data):
         out = eval_exports(self.derived, data, self.hidden)
@@ -173,9 +177,15 @@ class TavgDataSource(BaseDataSource):
     def to_pvars(self, block, groups):
         return block.astype(float)
 
-    def _diff_fields(self, soln, pp_plugins):
+    def _diff_fields(self, soln, dset, pp_plugins):
+        comm, rank, root = get_comm_rank_root()
+
+        # Select the stored fields whose derivatives are referenced
+        names = [f.removeprefix('avg-') for f in soln.fields]
+        sidxs = [i for i, n in enumerate(names) if n in dset]
+
         # Augment each element type with plugin-derived nodal fields
-        derived, dmap = [], {}
+        derived, dmap = None, {}
         for et, d in soln.data.items():
             fmap = dict(zip(soln.fields, d.swapaxes(0, 1)))
             dv = {n: v for pp in pp_plugins
@@ -183,28 +193,63 @@ class TavgDataSource(BaseDataSource):
             derived = list(dv)
 
             # Differentiate the stored and derived fields together
-            if dv:
-                dvs = [v[:, None] for v in dv.values()]
-                d = np.concatenate([d, *dvs], axis=1)
+            flds = [d[:, i] for i in sidxs] + [*dv.values()]
+            if flds:
+                dmap[et] = np.stack(flds, axis=1)
 
-            dmap[et] = d
+        # Names of the derived fields, from any rank holding elements
+        derived = first_coll(comm, derived, [])
 
-        return derived, dmap
+        return [names[i] for i in sidxs] + derived, dmap
 
-    def _mean_state_vars(self, soln):
+    def _mean_state_vars(self, soln, dset):
         # Locate the mean primitives for boundary state corrections
         privars = self.elementscls.privars(self.ndims, self.cfg)
-        if all(f'avg-{v}' in soln.fields for v in privars):
+        stored = all(f'avg-{v}' in soln.fields for v in privars)
+        if stored and dset.intersection(privars):
             return privars
         else:
             return []
 
+    def _deriv_fields(self, rec, soln, pp_plugins, gset, lset):
+        # Differentiate the whole mean state if any of it is referenced
+        pvars = self._mean_state_vars(soln, gset | lset)
+        dset = gset | lset | set(pvars)
+        names, dmap = self._diff_fields(soln, dset, pp_plugins)
+        vidxs = [names.index(v) for v in pvars]
+        gidxs = [i for i, n in enumerate(names) if n in gset]
+        lidxs = [i for i, n in enumerate(names) if n in lset]
+        derivs = defaultdict(list)
+
+        # Differentiate the fields and keep the requested derivatives
+        if names:
+            gmap = rec.grad_corrected(dmap, vidxs)
+            for et, g in gmap.items():
+                derivs[et].append(g[:, gidxs].reshape(len(g), -1, g.shape[-1]))
+        if lidxs:
+            lgmap = {et: g[:, lidxs] for et, g in gmap.items()}
+            for et, lap in rec.laplacian_of(lgmap).items():
+                derivs[et].append(lap)
+
+        # Name the derivatives in the order they are held
+        dims = 'xyz'[:self.ndims]
+        dnames = [*(f'grad_{names[i]}_{x}' for i in gidxs for x in dims),
+                  *(f'lap_{names[i]}' for i in lidxs)]
+
+        return dnames, derivs
+
     def prepare(self, mesh, soln, pp_plugins):
         # Augment averaged data with derived fields, gradients and Laplacians
+        aliases = self.texprs.aliases
         gridh = any(pp.needs_gridh for pp in pp_plugins)
-        grads = any(pp.needs_grads for pp in pp_plugins)
 
-        if not grads and not gridh:
+        # Quantities whose gradients and Laplacians the plugins reference
+        gset = {aliases.get(f, f) for pp in pp_plugins
+                for f in pp.grad_fields}
+        lset = {aliases.get(f, f) for pp in pp_plugins
+                for f in pp.lap_fields}
+
+        if not gset and not lset and not gridh:
             return []
 
         # Require a solution of at least second order
@@ -214,32 +259,22 @@ class TavgDataSource(BaseDataSource):
 
         # Averaged data lacks stored gradients; compute them on demand
         rec = FieldRecovery(mesh, self.cfg)
-        derived, dmap = self._diff_fields(soln, pp_plugins)
-        pvars = self._mean_state_vars(soln)
-        vidxs = [soln.fields.index(f'avg-{v}') for v in pvars]
 
         # Corrected gradients and the associated stabilised Laplacians
-        gmap = rec.grad_corrected(dmap, vidxs)
-        lmap = rec.laplacian_of(gmap)
+        dnames, derivs = self._deriv_fields(rec, soln, pp_plugins, gset, lset)
 
-        for et, d in dmap.items():
-            physg = gmap[et].reshape(len(d), -1, d.shape[-1])
-            stack = [d, physg, lmap[et]]
+        for et, d in soln.data.items():
+            stack = [d, *derivs[et]]
             if gridh:
                 stack.append(rec.grid_spacing(et))
 
             soln.data[et] = np.concatenate(stack, axis=1)
 
         # Row names for the augmented data
-        dims = 'xyz'[:self.ndims]
-        names = [f.removeprefix('avg-') for f in soln.fields] + derived
-        rownames = [*soln.fields, *derived,
-                    *(f'grad_{n}_{x}' for n in names for x in dims),
-                    *(f'lap_{n}' for n in names)]
+        rownames = [*soln.fields, *dnames]
         if gridh:
             rownames += ['grid_hmin', 'grid_hmax']
 
-        soln.derived = derived
         soln.rownames = rownames
 
         # Report the names of the rows appended to the stored fields

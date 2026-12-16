@@ -6,9 +6,14 @@ from pyfr.plugins.base import BasePlugin
 class BasePostProcPlugin(BasePlugin):
     prefix = 'postproc'
     export_types = None
-    needs_grads = False
+    grad_fields = frozenset()
+    lap_fields = frozenset()
     needs_gridh = False
     fields = {}
+
+    @property
+    def needs_grads(self):
+        return bool(self.grad_fields or self.lap_fields)
 
     def __init__(self, source, cfg, export_type=None, kind=None, want=None):
         cfgsect = f'postproc-plugin-{self.name}'
@@ -26,7 +31,9 @@ class BasePostProcPlugin(BasePlugin):
         return {}
 
     def run(self, data):
-        if self.needs_grads and not data.has_grads:
+        no_grads = bool(self.grad_fields) and not data.has_grads
+        no_laps = bool(self.lap_fields) and not data.has_laps
+        if no_grads or no_laps:
             raise RuntimeError(f'Postproc {self.name} requires gradient '
                                'data in the solution')
         self._process(data)

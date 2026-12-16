@@ -27,6 +27,10 @@ class PostProcData:
     def has_grads(self):
         return any(n.startswith('grad_') for n in self.pvars)
 
+    @property
+    def has_laps(self):
+        return any(n.startswith('lap_') for n in self.pvars)
+
     def __getitem__(self, name):
         return self.pvars[name]
 

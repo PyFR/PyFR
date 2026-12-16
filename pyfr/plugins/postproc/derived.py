@@ -5,6 +5,7 @@ import numpy as np
 
 from pyfr.plugins.postproc.base import BasePostProcPlugin
 from pyfr.stats import eval_algebraic, soln_exprs
+from pyfr.stats.provider import deriv_fields
 
 
 class TableDerivedPostProc(BasePostProcPlugin):
@@ -29,6 +30,9 @@ class TableDerivedPostProc(BasePostProcPlugin):
 
         self.fields = {n: [n] for n in self.derived}
 
+        # Quantities whose derivatives the expressions reference
+        self.grad_fields, self.lap_fields = deriv_fields(self._exprs)
+
         # Quantities using surface geometry are boundary-export only
         if self._on_boundary and kind != 'boundary':
             raise RuntimeError(f'Postproc {name} is only available for '
@@ -42,10 +46,6 @@ class TableDerivedPostProc(BasePostProcPlugin):
     def _on_boundary(self):
         return any(re.search(r'\b(norm_[xyz]|boundary_dist)\b', e)
                    for e in self._exprs)
-
-    @property
-    def needs_grads(self):
-        return any(re.search(r'\bgrad_', e) for e in self._exprs)
 
     @cached_property
     def _pnames(self):
