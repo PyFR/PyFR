@@ -97,19 +97,34 @@ class MeshMetrics:
         return smats.reshape(self.ndims, -1, self.ndims, self.neles)
 
     @memoize
-    def rcpdjac_at(self, name):
+    def djac_at(self, name):
         _, djacs_mpts = self._smats_djacs_mpts
 
         # Interpolation matrix to pts
         m0 = self.shape.mbasis.nodal_basis_at(self._pts(name))
 
         # Interpolate the djacs
-        djac = m0 @ djacs_mpts
+        return m0 @ djacs_mpts
+
+    @memoize
+    def rcpdjac_at(self, name):
+        djac = self.djac_at(name)
 
         if np.any(djac < -1e-8*np.max(np.abs(djac), axis=0)):
             raise RuntimeError('Negative mesh Jacobians detected')
 
         return 1.0 / djac
+
+    def jinv_at(self, name):
+        return self.smat_at(name) / self.djac_at(name)[:, None]
+
+    def widths_at(self, name):
+        norms = np.array(self.shape.facenorms)
+        rwidths = np.ptp(norms @ np.array(self.shape.linspts).T, axis=1)
+
+        # Measure the element from each face to its opposite side
+        njinv = np.einsum('ij,jkmn->ikmn', norms, self.jinv_at(name))
+        return rwidths[:, None, None] / np.linalg.norm(njinv, axis=2)
 
     @memoize
     def ploc_at(self, name):

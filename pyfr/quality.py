@@ -33,19 +33,12 @@ def _scaled_jac(mm):
 def element_metrics(mm):
     # Jacobian determinant at solution points
     djac = np.linalg.det(mm.jac_at('upts'))
+
+    # Mesh scale: width of the element normal to each of its faces
     with np.errstate(divide='ignore', invalid='ignore'):
-        rcpdjac = 1.0 / djac
+        widths = mm.widths_at('upts')
 
-    # Metric terms at solution points
-    smats = mm.smat_at('upts')
-
-    # J^{-1} scaled by 1/det(J)
-    jinv = smats * rcpdjac[None, :, None, :]
-
-    # Mesh scale: h_i = 2 / ||J^{-1}_i||_2 per reference direction
-    h_per_dir = 2.0 / np.sqrt(np.sum(jinv**2, axis=2))
-    h_min = np.min(h_per_dir, axis=0)
-    h_max = np.max(h_per_dir, axis=0)
+    h_min, h_max = np.min(widths, axis=0), np.max(widths, axis=0)
 
     # Aspect ratio
     aspect = h_max / h_min

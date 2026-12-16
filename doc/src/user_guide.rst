@@ -375,7 +375,10 @@ pyfr mesh
 
    This outputs statistics on the scaled Jacobian, mesh scale,
    aspect ratio, and element volume for each element type.  The mesh
-   scale is particularly useful for estimating CFL-limited time steps.
+   scale is the smallest width of an element normal to its faces and
+   the aspect ratio is its largest such width over its smallest.  The
+   mesh scale is particularly useful for estimating CFL-limited time
+   steps.
 
    For each element type the number of curved elements is reported.
    When curved elements are present, a separate *Scaled Jacobian
