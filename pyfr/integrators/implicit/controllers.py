@@ -526,6 +526,9 @@ class BaseImplicitController(BaseImplicitIntegrator):
 
         self.idxcurr = idxold
 
+        # Pre-process the retained solution
+        self.system.preproc(self.tcurr, idxold)
+
 
 class ImplicitNoneController(BaseImplicitController):
     controller_name = 'none'

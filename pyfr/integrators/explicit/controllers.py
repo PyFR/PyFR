@@ -57,6 +57,9 @@ class BaseExplicitController(BaseExplicitIntegrator):
 
         self.idxcurr = idxold
 
+        # Pre-process the retained solution
+        self.system.preproc(self.tcurr, idxold)
+
 
 class ExplicitNoneController(BaseExplicitController):
     controller_name = 'none'

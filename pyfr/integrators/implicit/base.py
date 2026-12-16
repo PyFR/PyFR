@@ -144,6 +144,9 @@ class BaseImplicitIntegrator(BaseIntegrator):
         # Hook for subclasses which require committed storage
         self._post_commit()
 
+        # Pre-process solution
+        self.system.preproc(self.tcurr, self.idxcurr)
+
         # Global degree of freedom count
         self.gndofs = self._get_gndofs()
 

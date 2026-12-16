@@ -313,3 +313,16 @@ class ArtificialViscosity(BaseShockCapturing):
 
         # Fill artvisc_fpts once all merges are complete
         g.add_all(k['eles/avfill'], deps=k['vtx/merge'])
+
+    def preproc_graphs(self, be, k, m, deps):
+        # Run the sensor and send the vertex values
+        g_sensor = be.graph()
+        self.add_to_graph_pre_recv(g_sensor, k, m)
+        g_sensor.commit()
+
+        # Merge the vertex values and interpolate them to the flux points
+        g_fill = be.graph()
+        self.add_to_graph_post_recv(g_fill, k, deps)
+        g_fill.commit()
+
+        return g_sensor, g_fill
