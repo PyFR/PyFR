@@ -4,33 +4,27 @@
 
 Parameterises entropy filter for shock capturing with
 
-1. ``d-min`` --- minimum allowable density:
+1. ``e-tol`` --- relative entropy tolerance:
 
     *float*
 
-2. ``p-min`` --- minimum allowable pressure:
-
-    *float*
-
-3. ``e-tol`` --- entropy tolerance:
-
-    *float*
-
-4. ``niters`` --- number of filter strength solver iterations:
+2. ``niters`` --- number of filter strength solver iterations:
 
     *int*
 
-5. ``formulation`` --- formulation for constraints and filter kernel:
+3. ``formulation`` --- formulation for constraints and filter kernel:
 
     ``nonlinear`` | ``linearised``
+
+The filter keeps the density and pressure positive and bounds the
+specific entropy from below by its local minimum, to within the
+relative tolerance ``e-tol``.
 
 Example:
 
 .. code-block:: ini
 
     [solver-entropy-filter]
-    d-min = 1e-6
-    p-min = 1e-6
     e-tol = 1e-6
     niters = 2
     formulation = nonlinear

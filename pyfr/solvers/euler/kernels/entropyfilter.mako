@@ -2,6 +2,12 @@
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
 <%include file='pyfr.solvers.euler.kernels.macros.eos'/>
 
+<%
+    # Bounds which the limiter restores in turn
+    limits = [('d', f'{eps}*davg'), ('p', f'{eps}*pavg'),
+              ('e', f'entmin*{1 - e_tol}')]
+%>
+
 <%pyfr:macro name='get_minima' params='u, uf, dmin, pmin, emin'>
     fpdtype_t d, p, e;
     fpdtype_t ui[${nvars}];
@@ -111,7 +117,7 @@
 
     // Filter if out of bounds
     % if not linearise:
-    if (dmin < ${d_min} || pmin < ${p_min} || emin < entmin - ${e_tol})
+    if (dmin <= 0 || pmin <= 0 || emin < entmin*${1 - e_tol})
     {
         // Compute modal basis
         fpdtype_t umodes[${nupts}][${nvars}];
@@ -143,14 +149,14 @@
             ${pyfr.expand('apply_filter_single', 'up', 'f', 'd', 'p', 'e')};
 
             // Update f if constraints aren't satisfied
-            if (d < ${d_min} || p < ${p_min} || e < entmin - ${e_tol})
+            if (d <= 0 || p <= 0 || e < entmin*${1 - e_tol})
             {
                 // Set root-finding interval
                 f_high = f;
                 f_low = 0.0;
 
                 // Iterate filter strength with bisection algorithm
-                for (int iter = 0; iter < ${niters} && f_high - f_low > ${f_tol}; iter++)
+                for (int iter = 0; iter < ${niters}; iter++)
                 {
                     // Compute new guess using bisection
                     fnew = 0.5*(f_low + f_high);
@@ -159,7 +165,7 @@
                     ${pyfr.expand('apply_filter_single', 'up', 'fnew', 'd', 'p', 'e')};
 
                     // Update brackets
-                    if (d < ${d_min} || p < ${p_min} || e < entmin - ${e_tol})
+                    if (d <= 0 || p <= 0 || e < entmin*${1 - e_tol})
                         f_high = fnew;
                     else
                         f_low = fnew;
@@ -205,14 +211,14 @@
     % endif
 
     // Apply linearised limiting
-    if (dmin < ${d_min} || pmin < ${p_min} || emin < entmin - ${e_tol})
+    if (dmin <= 0 || pmin <= 0 || emin < entmin*${1 - e_tol})
     {
         fpdtype_t davg, pavg, eavg;
         ${pyfr.expand('compute_entropy', 'uavg', 'davg', 'pavg', 'eavg')};
 
         // Apply density, pressure, and entropy limiting sequentially
         fpdtype_t alpha;
-        % for (fvar, bound) in [('d', d_min), ('p', p_min), ('e', f'entmin - {e_tol}')]:
+        % for fvar, bound in limits:
         if (${fvar}min < ${bound})
         {
             alpha = (${fvar}min - (${bound}))/(${fvar}min - ${fvar}avg);

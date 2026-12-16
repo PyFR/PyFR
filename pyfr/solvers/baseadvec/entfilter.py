@@ -21,9 +21,6 @@ class EntropyFilter(BaseShockCapturing):
     def __init__(self, backend, cfg, system):
         self._be = backend
 
-        # Pressure floor for the interface Riemann solvers
-        self._p_min = cfg.getfloat('solver-entropy-filter', 'p-min', 1e-6)
-
         # Register pointwise kernel templates
         kprefix = f'pyfr.solvers.{system.ef_solver}.kernels'
         backend.pointwise.register(f'{kprefix}.entropylocal')
@@ -127,6 +124,9 @@ class EntropyFilter(BaseShockCapturing):
         nefpts = eles.nupts if fpts_in_upts else eles.nupts + eles.nfpts
         ub = eles.shape.ubasis
 
+        # Floor the bounded quantities at this fraction of their element means
+        eps = self._be.fpdtype_eps
+
         # Solution point which coincides with each flux point
         if fpts_in_upts:
             fpts_map = eles.shape.fpts_map_upts.tolist()
@@ -140,10 +140,8 @@ class EntropyFilter(BaseShockCapturing):
             'c': cfg.items_as('constants', float),
             'order': eles.shape.order,
             'fpts_in_upts': fpts_in_upts, 'fpts_map': fpts_map,
-            'd_min': cfg.getfloat('solver-entropy-filter', 'd-min', 1e-6),
-            'p_min': self._p_min,
+            'eps': eps,
             'e_tol': cfg.getfloat('solver-entropy-filter', 'e-tol', 1e-6),
-            'f_tol': cfg.getfloat('solver-entropy-filter', 'f-tol', 1e-4),
             'niters': cfg.getfloat('solver-entropy-filter', 'niters', 2),
             'linearise': form == 'linearised',
             'ubdegs': ub.order_degrees,
@@ -181,10 +179,6 @@ class EntropyFilter(BaseShockCapturing):
         # Set us as the shock capturing scheme
         for inters, *_ in [*iint_v, *mpi_v, *bc_v]:
             inters.set_shock_capturing(self)
-
-    @property
-    def tplargs(self):
-        return super().tplargs | {'p_min': self._p_min}
 
     def add_to_graph_pre_recv(self, g, k, m):
         # Post entropy MPI receives
