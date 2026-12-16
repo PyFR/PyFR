@@ -4,8 +4,7 @@
 
 <%
     # Bounds which the limiter restores in turn
-    limits = [('d', f'{eps}*davg'), ('p', f'{eps}*pavg'),
-              ('e', f'entmin*{1 - e_tol}')]
+    limits = [('d', f'{eps}*davg'), ('p', f'{eps}*pavg'), ('e', 'entmin')]
 %>
 
 <%pyfr:macro name='get_minima' params='u, uf, dmin, pmin, emin'>
@@ -115,9 +114,17 @@
     uavg[${vidx}] = ${pyfr.dot('mean_wts[{k}]', f'u[{{k}}][{vidx}]', k=nupts)};
     % endfor
 
+    // Relax the entropy bound to one the fully filtered element can meet
+    fpdtype_t davg, pavg, eavg;
+    ${pyfr.expand('compute_entropy', 'uavg', 'davg', 'pavg', 'eavg')};
+    entmin = fmin(entmin, eavg);
+
+    // Check if the element needs filtering
+    int oob = dmin <= 0 || pmin <= 0 || emin < entmin*${1 - e_tol};
+
     // Filter if out of bounds
     % if not linearise:
-    if (dmin <= 0 || pmin <= 0 || emin < entmin*${1 - e_tol})
+    if (oob)
     {
         // Compute modal basis
         fpdtype_t umodes[${nupts}][${nvars}];
@@ -149,7 +156,7 @@
             ${pyfr.expand('apply_filter_single', 'up', 'f', 'd', 'p', 'e')};
 
             // Update f if constraints aren't satisfied
-            if (d <= 0 || p <= 0 || e < entmin*${1 - e_tol})
+            if (d <= 0 || p <= 0 || e < entmin)
             {
                 // Set root-finding interval
                 f_high = f;
@@ -165,7 +172,7 @@
                     ${pyfr.expand('apply_filter_single', 'up', 'fnew', 'd', 'p', 'e')};
 
                     // Update brackets
-                    if (d <= 0 || p <= 0 || e < entmin*${1 - e_tol})
+                    if (d <= 0 || p <= 0 || e < entmin)
                         f_high = fnew;
                     else
                         f_low = fnew;
@@ -213,9 +220,6 @@
     // Apply linearised limiting
     if (dmin <= 0 || pmin <= 0 || emin < entmin*${1 - e_tol})
     {
-        fpdtype_t davg, pavg, eavg;
-        ${pyfr.expand('compute_entropy', 'uavg', 'davg', 'pavg', 'eavg')};
-
         // Apply density, pressure, and entropy limiting sequentially
         fpdtype_t alpha;
         % for fvar, bound in limits:
@@ -244,8 +248,11 @@
     // Set new minimum entropy within element for next stage
     if (update)
     {
+        // Hand on the entropy of the mean when filtered with no bound
+        fpdtype_t ehold = (entmin > ${-fpdtype_max}) ? entmin : eavg;
+
 % for fidx in range(nfaces):
-        entmin_int[${fidx}] = emin;
+        entmin_int[${fidx}] = oob ? fmax(emin, ehold) : emin;
 % endfor
     }
 

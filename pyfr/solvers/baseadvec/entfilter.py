@@ -23,7 +23,6 @@ class EntropyFilter(BaseShockCapturing):
 
         # Register pointwise kernel templates
         kprefix = f'pyfr.solvers.{system.ef_solver}.kernels'
-        backend.pointwise.register(f'{kprefix}.entropylocal')
         backend.pointwise.register(f'{kprefix}.entropyfilter')
 
         # Owned extents for the entropy-filter buffers (self-committed)
@@ -77,12 +76,6 @@ class EntropyFilter(BaseShockCapturing):
         eftplargs = self._build_tplargs(eles, cfg, nfaces, form)
 
         # Register kernel factories on elements
-        def local_entropy_kern(uin):
-            return be.kernel(
-                'entropylocal', tplargs=eftplargs, dims=[eles.neles],
-                u=eles.scal_upts[uin], uf=eles._scal_fpts, entmin_int=entmin
-            )
-
         def make_ef_kern(update):
             def kern(uin):
                 return be.kernel(
@@ -95,7 +88,6 @@ class EntropyFilter(BaseShockCapturing):
 
             return kern
 
-        eles.kernels['local_entropy'] = local_entropy_kern
         eles.kernels['entropy_filter'] = make_ef_kern(update=True)
         eles.kernels['entropy_postproc'] = make_ef_kern(update=False)
 
@@ -215,21 +207,19 @@ class EntropyFilter(BaseShockCapturing):
         # Interpolate the solution to the flux points
         g_filter.add_all(k['eles/disu'])
 
-        # Run entropy filter then compute local entropy minima
+        # Run the entropy filter
         g_filter.add_all(k['eles/entropy_filter'], deps=k['eles/disu'])
-        g_filter.add_all(k['eles/local_entropy'],
-                         deps=k['eles/entropy_filter'])
 
         # Pack and send entropy values to neighbours
         g_filter.add_all(k['mpiint/ent_fpts_pack'],
-                         deps=k['eles/local_entropy'])
+                         deps=k['eles/entropy_filter'])
         for send, pack in zip(m['ent_fpts_send'], k['mpiint/ent_fpts_pack']):
             g_filter.add_mpi_req(send, deps=[pack])
 
         # Compute common entropy minima at internal/boundary interfaces
-        g_filter.add_all(k['iint/comm_entropy'], deps=k['eles/local_entropy'])
+        g_filter.add_all(k['iint/comm_entropy'], deps=k['eles/entropy_filter'])
         g_filter.add_all(k['bcint/comm_entropy'],
-                         deps=k['eles/local_entropy'])
+                         deps=k['eles/entropy_filter'])
         g_filter.commit()
 
         # Graph: MPI comm_entropy (if we have MPI interfaces)
