@@ -11,7 +11,6 @@ from pyfr.mpiutil import (DistributedDirectory, first_coll,
                           get_comm_rank_root, mpi)
 from pyfr.nputil import zip_chunks
 from pyfr.quadrules import get_quadrule
-from pyfr.readers.native import group_names
 from pyfr.shapes import BaseShape, apply_op, proj_pts
 from pyfr.subdiv import get_subdiv
 from pyfr.util import first, subclass_where, subclasses
@@ -300,35 +299,13 @@ class CleanToGrid:
         return out
 
 
-def con_block_to_pri(elementscls, cfg, ndims, block, groups=()):
-    # Fields-first conservative block (+grads, +resid) to primitives
-    nvars = len(elementscls.convars(ndims, cfg))
-    fields = elementscls.con_to_pri(block[:nvars], cfg)
-
-    # Solution gradients convert via the chain rule
-    if 'grad' in groups:
-        ng = nvars*(1 + ndims)
-        dcon = block[nvars:ng].reshape(nvars, ndims, *block.shape[1:])
-        dpri = elementscls.diff_con_to_pri(block[:nvars], dcon, cfg)
-
-        fields += [f for gf in dpri for f in gf]
-
-    # Residuals convert to primitive rates
-    if 'resid' in groups:
-        fields += elementscls.diff_con_to_pri(block[:nvars], block[-nvars:],
-                                              cfg)
-
-    return np.array(fields)
-
-
 class FieldRecovery:
     # Differentiated block chunk size, in items
     CHUNK_SZ = 2**21
 
-    def __init__(self, mesh, elementscls, cfg):
+    def __init__(self, mesh, cfg):
         self.order = p = cfg.getint('solver', 'order')
-        self.mesh, self.cfg = mesh, cfg
-        self.elementscls, self.ndims = elementscls, mesh.ndims
+        self.mesh, self.cfg, self.ndims = mesh, cfg, mesh.ndims
 
         # Per-etype metric terms and nodal transfer operators
         self.metrics, self.gops, self.fops = {}, {}, {}
@@ -449,9 +426,7 @@ class FieldRecovery:
 
         return info
 
-    def _bc_grad(self, refg, fmap, ndeltas, con, state, bcrows):
-        kind, vidxs = bcrows
-
+    def _bc_grad(self, refg, fmap, ndeltas, con, state, vidxs, elementscls):
         for et, fidx, eidxs in con.items():
             qpts, fb, u2q, fn2q, q2g = self.fops[et][fidx]
 
@@ -465,9 +440,9 @@ class FieldRecovery:
             ulv = list(ul.swapaxes(0, 1))
 
             # Evaluate the boundary common state in primitive variables
-            if kind == 'con':
-                plv = self.elementscls.con_to_pri(ulv, self.cfg)
-                urv = self.elementscls.pri_to_con(state(plv, nl), self.cfg)
+            if elementscls:
+                plv = elementscls.con_to_pri(ulv, self.cfg)
+                urv = elementscls.pri_to_con(state(plv, nl), self.cfg)
             else:
                 urv = state(ulv, nl)
 
@@ -478,7 +453,7 @@ class FieldRecovery:
             dg = dg.reshape(self.ndims, -1, *ur.shape[1:])
             refg[et][:, :, *np.ix_(vidxs, eidxs)] += dg
 
-    def grad_corrected(self, fmap, bcrows=None):
+    def grad_corrected(self, fmap, vidxs=(), elementscls=None):
         # Common-value deltas at the boundary nodes
         ndeltas = self._nodal_deltas(fmap)
 
@@ -490,9 +465,10 @@ class FieldRecovery:
             refg[et] = rg.reshape(self.ndims, *f.shape)
 
         # Refine the gradients on boundaries with known common states
-        if bcrows is not None:
+        if vidxs:
             for con, state in self._bc_state_info():
-                self._bc_grad(refg, fmap, ndeltas, con, state, bcrows)
+                self._bc_grad(refg, fmap, ndeltas, con, state, vidxs,
+                              elementscls)
 
         # Transform the gradients from reference to physical space
         return {et: np.einsum('ijkm,ijlm->jlkm', self.gops[et][1], rg)
@@ -519,102 +495,8 @@ class FieldRecovery:
 
         return self.average(lap)
 
+    def grid_spacing(self, et):
+        # Directional grid spacings from the Jacobian rows
+        hdir = 2 / np.linalg.norm(self.gops[et][1], axis=2)
 
-def recover_grads(mesh, soln, elementscls):
-    rec = FieldRecovery(mesh, elementscls, soln.config)
-    nvars = len(soln.fields)
-    bcvars = ('con', list(range(nvars)))
-    data = soln.data
-
-    # Insert the gradients between the fields and any residuals
-    fmap = {et: d[:, :nvars] for et, d in data.items()}
-    for et, g in rec.grad_corrected(fmap, bcvars).items():
-        d = data[et]
-        g = g.reshape(len(d), -1, d.shape[-1])
-        data[et] = np.concatenate([d[:, :nvars], g, d[:, nvars:]], axis=1)
-
-    gnames = group_names(soln.fields, mesh.ndims, {'grad'})
-    soln.rownames[nvars:nvars] = gnames
-    soln.groups.add('grad')
-
-
-def _plugin_fields(soln, fields, pp_plugins):
-    # Augment each element type with plugin-derived nodal fields
-    derived, dmap = [], {}
-    for et, d in soln.data.items():
-        fmap = dict(zip(fields, d.swapaxes(0, 1)))
-        dv = {n: v for pp in pp_plugins
-              for n, v in pp.derived_fields(fmap).items()}
-        derived = list(dv)
-
-        # Differentiate the stored and derived fields together
-        if dv:
-            d = np.concatenate([d, np.stack([*dv.values()], axis=1)], axis=1)
-
-        dmap[et] = d
-
-    return derived, dmap
-
-
-def _grid_spacing(rec, et):
-    # Directional grid spacings from the Jacobian rows
-    jinv = rec.gops[et][1]
-    hdir = 2/np.linalg.norm(jinv, axis=2)
-
-    return np.stack([hdir.min(axis=0), hdir.max(axis=0)], axis=1)
-
-
-def _bc_pri_rows(fields, elementscls, ndims, cfg):
-    # Locate the mean primitive rows for boundary state corrections
-    pnames = [f'avg-{v}' for v in elementscls.privars(ndims, cfg)]
-    if all(p in fields for p in pnames):
-        return ('pri', [fields.index(p) for p in pnames])
-    else:
-        return None
-
-
-def expand_stats_fields(mesh, soln, pp_plugins, elementscls):
-    # Augment averaged data with derived fields, gradients and Laplacians
-    gridh = any(pp.needs_gridh for pp in pp_plugins)
-    grads = any(pp.needs_grads for pp in pp_plugins)
-
-    if not grads and not gridh:
-        return []
-
-    fields = list(soln.fields)
-
-    # Nodal Laplacians degenerate below second order
-    if soln.config.getint('solver', 'order') < 2:
-        raise ValueError('Statistics field expansion requires a solution '
-                         'of order >= 2')
-
-    rec = FieldRecovery(mesh, elementscls, soln.config)
-    bcrows = _bc_pri_rows(fields, elementscls, mesh.ndims, soln.config)
-    derived, dmap = _plugin_fields(soln, fields, pp_plugins)
-
-    # Corrected gradients and the associated stabilised Laplacians
-    gmap = rec.grad_corrected(dmap, bcrows)
-    lmap = rec.laplacian_of(gmap)
-
-    for et, d in dmap.items():
-        physg = gmap[et].reshape(len(d), -1, d.shape[-1])
-        stack = [d, physg, lmap[et]]
-        if gridh:
-            stack.append(_grid_spacing(rec, et))
-
-        soln.data[et] = np.concatenate(stack, axis=1)
-
-    # Row names for the augmented data
-    dims = 'xyz'[:mesh.ndims]
-    canon = [f.removeprefix('avg-') for f in fields] + derived
-    rownames = [*fields, *derived,
-                *(f'grad_{n}_{x}' for n in canon for x in dims),
-                *(f'lap_{n}' for n in canon)]
-    if gridh:
-        rownames += ['grid_hmin', 'grid_hmax']
-
-    soln.derived = derived
-    soln.rownames = rownames
-
-    # Report the names of the rows appended to the stored fields
-    return rownames[len(fields):]
+        return np.stack([hdir.min(axis=0), hdir.max(axis=0)], axis=1)

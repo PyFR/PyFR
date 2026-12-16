@@ -1,6 +1,5 @@
 import numpy as np
 
-from pyfr.fields import recover_grads
 from pyfr.inifile import Inifile
 from pyfr.mpiutil import init_mpi
 from pyfr.plugins.base import BaseCLIPlugin
@@ -51,7 +50,7 @@ class _CLIAdapter:
         # Recover gradients for solution snapshots which do not store them
         lacks_grads = 'grad' not in soln.groups
         if grads and lacks_grads and self.source.prefix == 'soln':
-            recover_grads(self.mesh, soln, self.source.elementscls)
+            self.source.recover_grads(self.mesh, soln)
 
         # Discard the residual group and, unless needed, the gradient group
         soln.groups &= {'grad'} if grads else set()

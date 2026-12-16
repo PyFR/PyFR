@@ -4,7 +4,7 @@ import re
 import numpy as np
 
 from pyfr.exprs import npeval
-from pyfr.fields import expand_stats_fields
+from pyfr.fields import FieldRecovery
 from pyfr.plugins.postproc.adapters import BoundaryPostProcData, PostProcData
 from pyfr.plugins.postproc.base import BasePostProcPlugin
 from pyfr.plugins.postproc.source import BaseDataSource
@@ -173,6 +173,74 @@ class TavgDataSource(BaseDataSource):
     def to_pvars(self, block, groups):
         return block.astype(float)
 
+    def _diff_fields(self, soln, pp_plugins):
+        # Augment each element type with plugin-derived nodal fields
+        derived, dmap = [], {}
+        for et, d in soln.data.items():
+            fmap = dict(zip(soln.fields, d.swapaxes(0, 1)))
+            dv = {n: v for pp in pp_plugins
+                  for n, v in pp.derived_fields(fmap).items()}
+            derived = list(dv)
+
+            # Differentiate the stored and derived fields together
+            if dv:
+                dvs = [v[:, None] for v in dv.values()]
+                d = np.concatenate([d, *dvs], axis=1)
+
+            dmap[et] = d
+
+        return derived, dmap
+
+    def _mean_state_vars(self, soln):
+        # Locate the mean primitives for boundary state corrections
+        privars = self.elementscls.privars(self.ndims, self.cfg)
+        if all(f'avg-{v}' in soln.fields for v in privars):
+            return privars
+        else:
+            return []
+
     def prepare(self, mesh, soln, pp_plugins):
+        # Augment averaged data with derived fields, gradients and Laplacians
+        gridh = any(pp.needs_gridh for pp in pp_plugins)
+        grads = any(pp.needs_grads for pp in pp_plugins)
+
+        if not grads and not gridh:
+            return []
+
+        # Require a solution of at least second order
+        if self.cfg.getint('solver', 'order') < 2:
+            raise ValueError('Statistics field expansion requires a solution '
+                             'of order >= 2')
+
         # Averaged data lacks stored gradients; compute them on demand
-        return expand_stats_fields(mesh, soln, pp_plugins, self.elementscls)
+        rec = FieldRecovery(mesh, self.cfg)
+        derived, dmap = self._diff_fields(soln, pp_plugins)
+        pvars = self._mean_state_vars(soln)
+        vidxs = [soln.fields.index(f'avg-{v}') for v in pvars]
+
+        # Corrected gradients and the associated stabilised Laplacians
+        gmap = rec.grad_corrected(dmap, vidxs)
+        lmap = rec.laplacian_of(gmap)
+
+        for et, d in dmap.items():
+            physg = gmap[et].reshape(len(d), -1, d.shape[-1])
+            stack = [d, physg, lmap[et]]
+            if gridh:
+                stack.append(rec.grid_spacing(et))
+
+            soln.data[et] = np.concatenate(stack, axis=1)
+
+        # Row names for the augmented data
+        dims = 'xyz'[:self.ndims]
+        names = [f.removeprefix('avg-') for f in soln.fields] + derived
+        rownames = [*soln.fields, *derived,
+                    *(f'grad_{n}_{x}' for n in names for x in dims),
+                    *(f'lap_{n}' for n in names)]
+        if gridh:
+            rownames += ['grid_hmin', 'grid_hmax']
+
+        soln.derived = derived
+        soln.rownames = rownames
+
+        # Report the names of the rows appended to the stored fields
+        return rownames[len(soln.fields):]

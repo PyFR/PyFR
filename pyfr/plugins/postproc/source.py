@@ -1,6 +1,8 @@
 from functools import cached_property
 
-from pyfr.fields import con_block_to_pri
+import numpy as np
+
+from pyfr.fields import FieldRecovery
 from pyfr.plugins.common import get_elementscls
 from pyfr.plugins.postproc.adapters import (BoundaryPostProcData,
                                             PostProcData)
@@ -80,14 +82,46 @@ class SolnDataSource(BaseDataSource):
 
         return privars + group_names(privars, self.ndims, groups)
 
+    def recover_grads(self, mesh, soln):
+        rec = FieldRecovery(mesh, self.cfg)
+        nvars = len(soln.fields)
+        vidxs = list(range(nvars))
+        data = soln.data
+
+        # Insert the gradients between the fields and any residuals
+        fmap = {et: d[:, :nvars] for et, d in data.items()}
+        gmap = rec.grad_corrected(fmap, vidxs, self.elementscls)
+        for et, g in gmap.items():
+            d = data[et]
+            g = g.reshape(len(d), -1, d.shape[-1])
+            data[et] = np.concatenate([d[:, :nvars], g, d[:, nvars:]], axis=1)
+
+        gnames = group_names(soln.fields, mesh.ndims, {'grad'})
+        soln.rownames[nvars:nvars] = gnames
+        soln.groups.add('grad')
+
     def to_pvars(self, block, groups):
+        # Fields-first conservative block (+grads, +resid) to primitives
         block = block.astype(float).swapaxes(0, 1)
+        ecls, cfg, ndims = self.elementscls, self.cfg, self.ndims
+        nvars = len(ecls.convars(ndims, cfg))
 
         # Convert to primitive variables at the solution points
-        pvars = con_block_to_pri(self.elementscls, self.cfg, self.ndims,
-                                 block, groups)
+        fields = ecls.con_to_pri(block[:nvars], cfg)
 
-        return pvars.swapaxes(0, 1)
+        # Solution gradients convert via the chain rule
+        if 'grad' in groups:
+            ng = nvars*(1 + ndims)
+            dcon = block[nvars:ng].reshape(nvars, ndims, *block.shape[1:])
+            dpri = ecls.diff_con_to_pri(block[:nvars], dcon, cfg)
+
+            fields += [f for gf in dpri for f in gf]
+
+        # Residuals convert to primitive rates
+        if 'resid' in groups:
+            fields += ecls.diff_con_to_pri(block[:nvars], block[-nvars:], cfg)
+
+        return np.array(fields).swapaxes(0, 1)
 
 
 class PostProcPipeline:

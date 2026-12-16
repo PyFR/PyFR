@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from pyfr.cache import clear_memoize, memoize
-from pyfr.fields import CleanToGrid, recover_grads
+from pyfr.fields import CleanToGrid
 from pyfr.mpiutil import get_comm_rank_root, mpi
 from pyfr.readers.native import group_names
 from pyfr.shapes import BaseShape
@@ -244,7 +244,7 @@ class BaseVTKWriter(BaseWriter):
         if self._can_grads and 'grad' not in self.soln.groups:
             if (any(f.startswith('grad ') for f in want) or
                 self.pp_pipe.needs_grads):
-                recover_grads(self.mesh, self.soln, self.elementscls)
+                self.source.recover_grads(self.mesh, self.soln)
 
         # Stack any gradient and residual groups needed for the output
         self._stack_groups(want)
