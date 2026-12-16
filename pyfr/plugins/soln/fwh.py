@@ -3,7 +3,7 @@ from collections import namedtuple
 import numpy as np
 
 from pyfr.mpiutil import get_comm_rank_root, mpi, scal_coll
-from pyfr.exprs import npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.plugins.common import init_hdf5_series
 from pyfr.plugins.mixins import SurfaceRegionMixin
 from pyfr.plugins.soln.base import BaseSolnPlugin
@@ -91,8 +91,8 @@ class FWHPlugin(SurfaceRegionMixin, BaseSolnPlugin):
         self._pidx = privars.index('p')
         self.consts = self.cfg.items_as('constants', float)
 
-        qinf = {k: npeval(self.cfg.getexpr(cfgsect, k), self.consts)
-                for k in privars}
+        exprs = [self.cfg.getexpr(cfgsect, k) for k in privars]
+        qinf = dict(zip(privars, ExprEvaluator(exprs)(self.consts)))
         self.uinf = np.array([[qinf[k]] for k in 'uvw'[:self.ndims]])
 
         gamma = self.consts['gamma']

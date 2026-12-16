@@ -4,7 +4,7 @@ import re
 import numpy as np
 
 from pyfr.plugins.postproc.base import BasePostProcPlugin
-from pyfr.stats import eval_algebraic, soln_exprs
+from pyfr.stats import AlgebraicEvaluator, soln_exprs
 from pyfr.stats.provider import deriv_fields
 
 
@@ -29,6 +29,7 @@ class TableDerivedPostProc(BasePostProcPlugin):
                             if n in want}
 
         self.fields = {n: [n] for n in self.derived}
+        self._eval = AlgebraicEvaluator(self.derived, self.support)
 
         # Quantities whose derivatives the expressions reference
         self.grad_fields, self.lap_fields = deriv_fields(self._exprs)
@@ -64,7 +65,7 @@ class TableDerivedPostProc(BasePostProcPlugin):
             ns |= dict(zip(('norm_x', 'norm_y', 'norm_z'), data.normals))
             ns['boundary_dist'] = data.boundary_dist
 
-        out = eval_algebraic(self.derived, ns, self.support)
+        out = self._eval(ns)
 
         # Broadcast any constant-valued quantities over the points
         shape = data.ploc.shape[:-1]

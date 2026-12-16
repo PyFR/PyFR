@@ -11,7 +11,7 @@ from pyfr.plugins.base import BaseCLIPlugin
 from pyfr.plugins.common import cli_external, get_elementscls
 from pyfr.progress import NullProgressBar, NullProgressSequence
 from pyfr.shapes import BaseShape
-from pyfr.stats import eval_algebraic, tavg_exprs
+from pyfr.stats import AlgebraicEvaluator, tavg_exprs
 from pyfr.stats.provider import name_tokens
 from pyfr.util import first, merge_intervals, pwrite_all, subclass_where
 
@@ -64,7 +64,7 @@ class TavgCLIPlugin(BaseCLIPlugin):
 
     def _eval_derived(self, avars):
         fields = dict(zip(self.anames, avars))
-        out = eval_algebraic(self._alg, fields, self._hidden)
+        out = self._eval(fields)
 
         return np.stack(list(out.values()), axis=1)
 
@@ -140,6 +140,8 @@ class TavgCLIPlugin(BaseCLIPlugin):
                          if n in te0.alg and evaluable(e)}
             self._hidden = {n: e for n, e in hid.items()
                             if n in te0.alg and evaluable(e)}
+            self._eval = AlgebraicEvaluator(self._alg, self._hidden,
+                                            self.anames)
             self._rep = {g: np.zeros((2, len(ns))) for g, ns in
                          [('avg', self.anames), ('derived', self._alg)] if ns}
             self._w2 = sum(w*w for *_, w in self.files)

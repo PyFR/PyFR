@@ -4,7 +4,7 @@ from functools import cached_property, wraps
 import numpy as np
 
 from pyfr.cache import memoize
-from pyfr.exprs import npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.metrics import MeshMetrics
 from pyfr.nputil import fuzzysort
 from pyfr.quadrules import get_quadrule
@@ -151,8 +151,8 @@ class BaseElements:
         vars |= dict(zip('xyz', coords.swapaxes(0, 1)))
 
         # Evaluate the ICs from the config file
-        ics = [npeval(self.cfg.getexpr('soln-ics', dv), vars)
-               for dv in self.privars]
+        exprs = [self.cfg.getexpr('soln-ics', dv) for dv in self.privars]
+        ics = ExprEvaluator(exprs)(vars)
 
         # Allocate
         scal_upts = np.empty((self.nupts, self.nvars, self.neles))

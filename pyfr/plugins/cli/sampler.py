@@ -8,7 +8,7 @@ import sys
 import h5py
 import numpy as np
 
-from pyfr.exprs import expr_vars, npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.inifile import Inifile
 from pyfr.mpiutil import get_comm_rank_root, init_mpi
 from pyfr.plugins.base import BaseCLIPlugin
@@ -18,7 +18,7 @@ from pyfr.points import PointLocator, PointSampler
 from pyfr.readers.native import NativeReader
 from pyfr.series import (acf, csd, mean_ci, mser, psd, structfun, tone,
                          tw_mean_var, xcf)
-from pyfr.stats import eval_algebraic, expand_exprs, soln_exprs
+from pyfr.stats import AlgebraicEvaluator, expand_exprs, soln_exprs
 
 
 class _Series:
@@ -115,10 +115,10 @@ class _Series:
         isid = lambda n: re.fullmatch(r'[^\W\d][\w-]*', n)
         need = [n for n in dict.fromkeys(names) if n not in self.fields]
         exprs = [n for n in need if not isid(n)]
+        ev = ExprEvaluator(exprs, compound=self.fields)
 
         # Table-derived requests plus any expression dependencies
-        tabs = [n for n in need if isid(n)]
-        tabs += [v for e in exprs for v in expr_vars(e)]
+        tabs = [n for n in need if isid(n)] + ev.vars
         tabs = [n for n in dict.fromkeys(tabs) if n not in self.fields]
 
         # Evaluate the table-derived quantities over the recorded columns
@@ -127,11 +127,11 @@ class _Series:
             ndims = self.pts.shape[1]
             wanted, support = soln_exprs(self.elementscls, ndims, self.cfg,
                                          tabs)
-            ns |= eval_algebraic(wanted, ns, support)
+            ns |= AlgebraicEvaluator(wanted, support, ns)(ns)
 
         # Evaluate the inline expressions over the augmented namespace
         shape = self.data.shape[1:]
-        ns |= {e: np.broadcast_to(npeval(e, ns), shape) for e in exprs}
+        ns |= {e: np.broadcast_to(v, shape) for e, v in zip(exprs, ev(ns))}
 
         return names, np.stack([ns[n] for n in names])
 
@@ -556,13 +556,14 @@ class SamplerCLIPlugin(BaseCLIPlugin):
         )
 
         # Time average each field integrand via the trapezoidal rule
-        favg = {n: np.trapezoid(npeval(e, ns), t, axis=-1)/(t[-1] - t[0])
-                for n, e in avgs.items()}
+        vals = ExprEvaluator(avgs.values(), compound=ns)(ns)
+        favg = {n: np.trapezoid(v, t, axis=-1)/(t[-1] - t[0])
+                for n, v in zip(avgs, vals)}
 
         # Finalise the algebraic derived quantities
         aderived = {n: e for n, e in derived.items() if n in alg}
         ahidden = {n: e for n, e in hidden.items() if n in alg}
-        out = eval_algebraic(aderived, favg, ahidden)
+        out = AlgebraicEvaluator(aderived, ahidden, favg)(favg)
 
         print('point', 'quantity', 'value', sep=args.sep)
         for p in pidxs:

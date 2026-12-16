@@ -1,6 +1,6 @@
 import numpy as np
 
-from pyfr.exprs import npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.solvers.baseadvecdiff import (BaseAdvectionDiffusionBCInters,
                                         BaseAdvectionDiffusionIntInters,
                                         BaseAdvectionDiffusionMPIInters)
@@ -153,12 +153,14 @@ class NavierStokesNoSlpIsotWallBCInters(NavierStokesNoSlpWallBCInters):
         # Mirrors bc_ldg_state in no-slp-isot-wall.mako
         consts = cfg.items_as('constants', float)
 
-        c = {'gamma': consts['gamma'],
-             'cpTw': npeval(cfg.getexpr(cfgsect, 'cpTw'), consts)}
-        for v in 'uvw'[:ndims]:
-            c[v] = npeval(cfg.getexpr(cfgsect, v, '0'), consts)
+        vels = 'uvw'[:ndims]
+        exprs = [cfg.getexpr(cfgsect, 'cpTw')]
+        exprs += [cfg.getexpr(cfgsect, v, '0') for v in vels]
+        cpTw, *vvals = ExprEvaluator(exprs)(consts)
 
-        return c
+        c = {'gamma': consts['gamma'], 'cpTw': cpTw}
+
+        return c | dict(zip(vels, vvals))
 
     @staticmethod
     def common_pri_state(pl, nl, c):

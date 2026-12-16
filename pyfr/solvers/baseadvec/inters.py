@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 from pyfr.dsl import free_vars, parse_expr
-from pyfr.exprs import npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.nputil import fuzzysort
 from pyfr.solvers.base import BaseInters
 from pyfr.solvers.baseadvec.shockcapturing import ShockCapturingMixin
@@ -156,9 +156,11 @@ class BaseAdvectionBCInters(ShockCapturingMixin, BaseInters):
 
         # Evaluate any BC specific arguments from the config file
         if default is not None:
-            return [npeval(cfg.getexpr(sect, k, default), cc) for k in opts]
+            exprs = [cfg.getexpr(sect, k, default) for k in opts]
         else:
-            return [npeval(cfg.getexpr(sect, k), cc) for k in opts]
+            exprs = [cfg.getexpr(sect, k) for k in opts]
+
+        return ExprEvaluator(exprs)(cc)
 
     def _exp_opts(self, opts, default={}):
         cfg, sect = self.cfg, self.cfgsect

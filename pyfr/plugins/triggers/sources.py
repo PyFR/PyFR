@@ -4,7 +4,7 @@ import time
 import numpy as np
 
 from pyfr.mpiutil import get_comm_rank_root
-from pyfr.exprs import npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.inifile import process_expr
 from pyfr.plugins.triggers.base import BaseTriggerSource, _cmp_ops
 
@@ -140,7 +140,8 @@ class ExpressionTriggerSource(BaseTriggerSource):
         # Tokens of the form name.field reference published values
         pat = r'[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+'
         self._pub_refs = set(re.findall(pat, raw))
-        self._expr = process_expr(raw, c)
+        expr = process_expr(raw, c)
+        self._eval = ExprEvaluator([expr], compound=self._pub_refs)
         self._cmp = _cmp_ops[m[2]]
         tstr = m[3].strip()
         self._threshold = float(c.get(tstr, tstr))
@@ -153,16 +154,10 @@ class ExpressionTriggerSource(BaseTriggerSource):
             return False
 
         # Substitute published values (name.field), longest names first
-        if self._pub_refs:
-            keys = sorted(pub, key=len, reverse=True)
-            p = '|'.join(re.escape(k) for k in keys)
-            expr = re.sub(rf'(?<![.\w])({p})(?![.\w])',
-                          lambda m: str(pub[m[1]]), self._expr)
-        else:
-            expr = self._expr
+        subs = {r: pub[r] for r in self._pub_refs}
+        subs |= {'t': intg.tcurr, 'dt': intg.dt, 'step': intg.nacptsteps}
 
-        subs = {'t': intg.tcurr, 'dt': intg.dt, 'step': intg.nacptsteps}
-        return self._cmp(npeval(expr, subs), self._threshold)
+        return self._cmp(self._eval(subs)[0], self._threshold)
 
 
 class DurationTriggerSource(BaseTriggerSource):

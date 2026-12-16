@@ -3,7 +3,6 @@ import re
 
 from pyfr.exprs import subst_expr_vars
 from pyfr.inifile import process_expr
-from pyfr.stats.finalise import eval_algebraic
 from pyfr.stats.provider import StatsTables
 
 
@@ -72,14 +71,6 @@ def expand_exprs(cfg, ndims, elementscls, spec, avgs, funs):
     alg = alg | set(funs)
 
     return avgs, derived, hidden, alg, aliases
-
-
-def eval_algebraic_avgs(te, fields):
-    # Derived statistics evaluable from the average fields alone
-    alg = {n: e for n, e in te.derived.items() if n in te.alg}
-    hidden = {n: e for n, e in te.hidden.items() if n in te.alg}
-
-    return eval_algebraic(alg, fields, hidden)
 
 
 def tavg_exprs(cfg, cfgsect, ndims, elementscls):

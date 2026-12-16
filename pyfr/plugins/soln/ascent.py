@@ -6,7 +6,7 @@ import re
 import numpy as np
 
 from pyfr.ctypesutil import LibWrapper
-from pyfr.exprs import npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.fields import CleanToGrid
 from pyfr.inifile import process_expr
 from pyfr.mpiutil import get_comm_rank_root
@@ -611,7 +611,7 @@ class AscentRenderer:
 
             raw = self.acfg.get(self.cfgsect, k)
             comps = [process_expr(c, cons) for c in split_components(raw)]
-            self._exprs.append((field, comps))
+            self._exprs.append((field, comps, ExprEvaluator(comps)))
 
     def _init_postproc(self):
         # Parse postproc-{name} = <sources>; one plugin list per source
@@ -646,7 +646,7 @@ class AscentRenderer:
 
     def _init_gradients(self):
         # First, see what gradient terms are used by expressions
-        comps = [c for _, cs in self._exprs for c in cs]
+        comps = [c for _, cs, _ in self._exprs for c in cs]
         egrads = any(re.search(r'\bgrad_.+?_[xyz]\b', c) for c in comps)
 
         # Then, see if any post-processing plugins require gradients
@@ -758,9 +758,8 @@ class AscentRenderer:
 
                 # Field expressions
                 shape = data.ploc.shape[:-1]
-                for field, comps in self._exprs:
-                    vals = [np.broadcast_to(npeval(c, subs), shape)
-                            for c in comps]
+                for field, comps, ev in self._exprs:
+                    vals = [np.broadcast_to(v, shape) for v in ev(subs)]
                     merged[field].append(np.stack(vals, axis=-1))
 
                 for field, arr in data.fields.items():

@@ -4,13 +4,12 @@ import re
 
 import numpy as np
 
-from pyfr.exprs import npeval
 from pyfr.fields import FieldRecovery
 from pyfr.mpiutil import first_coll, get_comm_rank_root
 from pyfr.plugins.postproc.adapters import BoundaryPostProcData, PostProcData
 from pyfr.plugins.postproc.base import BasePostProcPlugin
 from pyfr.plugins.postproc.source import BaseDataSource
-from pyfr.stats import eval_exports, tavg_exprs
+from pyfr.stats import AlgebraicEvaluator, tavg_exprs
 from pyfr.stats.provider import deriv_fields, name_tokens
 
 
@@ -63,20 +62,26 @@ class TavgDataMixin:
 
         return self._stored[f'lap_{name}']
 
-    def grid_h(self, i):
-        return self._stored[('grid_hmin', 'grid_hmax')[i]]
-
     def __getitem__(self, name):
         # Gradients of the mean fields stand in for those of the primitives
         if m := re.fullmatch(r'grad_(\w+?)_([xyz])', name):
             return self.grad_avg(m[1])['xyz'.index(m[2])]
+        elif m := re.fullmatch(r'lap_(\w+)', name):
+            return self.lap_avg(m[1])
+        elif m := re.fullmatch(r'norm_([xyz])', name):
+            return self.normals['xyz'.index(m[1])]
+        elif name in ('grid_hmin', 'grid_hmax'):
+            return self._stored[name]
+        elif name == 'porder':
+            return self.porder
+        elif name == 'boundary_dist':
+            return self.boundary_dist
         else:
             # Mean fields stand in for the primitives at export time
             try:
                 return self.avg(name)
             except KeyError:
-                raise RuntimeError('Postproc on averages requires mean '
-                                   'statistics for all primitive variables')
+                raise RuntimeError(f'Postproc on averages requires avg-{name}')
 
 
 class TavgPostProcData(TavgDataMixin, PostProcData):
@@ -126,6 +131,13 @@ class StatsFinalisePostProc(BasePostProcPlugin):
         # Quantities whose derivatives the outputs reference
         self.grad_fields, self.lap_fields = deriv_fields(self.derived.values())
 
+        # Select the hidden quantities whose derivatives are referenced
+        dnames = self.grad_fields | self.lap_fields
+        hidden = {n: e for n, e in self.hidden.items() if n in dnames}
+
+        self._eval_hidden = AlgebraicEvaluator(hidden, compound=te.avgs)
+        self._eval_derived = AlgebraicEvaluator(self.derived, self.hidden)
+
     def _dep_closure(self, want):
         # Close the requested names over their expression dependencies
         keep = {n for n in self.derived if n in want}
@@ -146,16 +158,11 @@ class StatsFinalisePostProc(BasePostProcPlugin):
         subs = {n.removeprefix('avg-'): v for n, v in fields.items()
                 if n.startswith('avg-')}
 
-        # Select the hidden quantities whose derivatives are referenced
-        dnames = self.grad_fields | self.lap_fields
-        hidden = {n: e for n, e in self.hidden.items() if n in dnames}
-
-        with np.errstate(divide='ignore', invalid='ignore'):
-            return {n: npeval(e, subs) for n, e in hidden.items()}
+        return self._eval_hidden(subs)
 
     def _process(self, data):
-        out = eval_exports(self.derived, data, self.hidden)
-        data.fields |= out
+        ev = self._eval_derived
+        data.fields |= ev({n: data[n] for n in ev.vars})
 
 
 class TavgDataSource(BaseDataSource):

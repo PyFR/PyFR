@@ -1,7 +1,7 @@
 import numpy as np
 
 from pyfr.mpiutil import get_comm_rank_root
-from pyfr.exprs import npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.plugins.triggers.base import BaseTriggerSource
 from pyfr.points import PointSampler
 from pyfr.util import first
@@ -22,7 +22,7 @@ class PointTriggerSource(BaseTriggerSource):
             cfg, cfgsect, self._valid_reds
         )
         self._red_name = red
-        self._expr = expr
+        self._eval = ExprEvaluator([expr])
         self._cmp = cmp
         self._threshold = threshold
 
@@ -48,7 +48,7 @@ class PointTriggerSource(BaseTriggerSource):
             # Convert conservative to primitive
             psamps = self._elementscls.con_to_pri(samps.T, self.cfg)
             subs = dict(zip(self._privars, psamps))
-            vals = npeval(self._expr, subs)
+            vals, = self._eval(subs)
 
             match self._red_name:
                 case 'min':
