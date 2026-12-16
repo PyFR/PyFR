@@ -114,6 +114,10 @@ class MetalGraph(base.Graph):
             cbuf.commit()
             cbufs.append(cbuf)
 
+        # Wait for earlier kernels to finish reading our receive buffers
+        if self.mpi_root_reqs:
+            self.backend.wait()
+
         # Start all dependency-free MPI requests
         self._startall(self.mpi_root_reqs)
 

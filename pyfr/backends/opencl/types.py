@@ -129,6 +129,10 @@ class OpenCLGraph(base.Graph):
         events = [None]*len(self.klist)
         wait_for_events = self.backend.cl.wait_for_events
 
+        # Obtain an event for when all previously queued kernels finish
+        if self.mpi_root_reqs:
+            root_evt = queue.marker()
+
         # Submit the kernels to the queue
         for i, (k, wait_for, ret_evt) in enumerate(self.klist):
             if wait_for is not None:
@@ -138,6 +142,10 @@ class OpenCLGraph(base.Graph):
 
         # Flush the queue to ensure the kernels have started
         queue.flush()
+
+        # Wait for these kernels to finish reading our receive buffers
+        if self.mpi_root_reqs:
+            wait_for_events([root_evt])
 
         # Start all dependency-free MPI requests
         self._startall(self.mpi_root_reqs)

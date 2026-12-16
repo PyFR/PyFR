@@ -106,6 +106,7 @@ class HIPGraph(base.Graph):
         self.graph = backend.hip.create_graph()
         self.stale_kparams = {}
         self.mpi_events = []
+        self.mpi_root_event = backend.hip.create_event()
 
     def _add_mpi_req(self, req, deps=[]):
         super()._add_mpi_req(req, deps)
@@ -128,8 +129,16 @@ class HIPGraph(base.Graph):
         for node, params in self.stale_kparams.items():
             self.exc_graph.set_kernel_node_params(node, params)
 
+        # Record an event once all previously queued kernels have finished
+        if self.mpi_root_reqs:
+            self.mpi_root_event.record(stream)
+
         self.exc_graph.launch(stream)
         self.stale_kparams.clear()
+
+        # Wait for these kernels to finish reading our receive buffers
+        if self.mpi_root_reqs:
+            self.mpi_root_event.synchronize()
 
         # Start all dependency-free MPI requests
         self._startall(self.mpi_root_reqs)
