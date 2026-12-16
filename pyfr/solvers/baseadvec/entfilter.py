@@ -74,12 +74,7 @@ class EntropyFilter(BaseShockCapturing):
 
         # Setup nodal/modal operator matrices
         form = cfg.get('solver-entropy-filter', 'formulation', 'nonlinear')
-        invvdm, vdm_ef = self._build_operators(eles, form)
-
-        if eles.shape.fpts_in_upts:
-            m0 = None
-        else:
-            m0 = be.const_matrix(eles.shape.m0)
+        invvdm, vdm_ef, m0 = self._build_operators(eles, form)
 
         # Build template arguments
         eftplargs = self._build_tplargs(eles, cfg, nfaces, form)
@@ -88,16 +83,17 @@ class EntropyFilter(BaseShockCapturing):
         def local_entropy_kern(uin):
             return be.kernel(
                 'entropylocal', tplargs=eftplargs, dims=[eles.neles],
-                u=eles.scal_upts[uin], entmin_int=entmin, m0=m0
+                u=eles.scal_upts[uin], uf=eles._scal_fpts, entmin_int=entmin
             )
 
         def make_ef_kern(update):
             def kern(uin):
                 return be.kernel(
                     'entropyfilter', tplargs=eftplargs, dims=[eles.neles],
-                    u=eles.scal_upts[uin], entmin_int=entmin,
-                    ef_filter=ef_filter, vdm=vdm_ef, invvdm=invvdm, m0=m0,
-                    mean_wts=eles.mean_wts, update=int(update)
+                    u=eles.scal_upts[uin], uf=eles._scal_fpts,
+                    entmin_int=entmin, ef_filter=ef_filter, vdm=vdm_ef,
+                    invvdm=invvdm, m0=m0, mean_wts=eles.mean_wts,
+                    update=int(update)
                 )
 
             return kern
@@ -110,16 +106,19 @@ class EntropyFilter(BaseShockCapturing):
         be = self._be
 
         if form == 'linearised':
-            return None, None
+            return None, None, None
         elif form == 'nonlinear':
             invvdm = be.const_matrix(eles.shape.ubasis.invvdm.T)
             vdm = eles.shape.ubasis.vdm.T
 
-            if not eles.shape.fpts_in_upts:
+            if eles.shape.fpts_in_upts:
+                m0 = None
+            else:
                 vdmf = eles.shape.ubasis.vdm_at(eles.shape.fpts).T
                 vdm = np.vstack([vdm, vdmf])
+                m0 = be.const_matrix(eles.shape.m0)
 
-            return invvdm, be.const_matrix(vdm)
+            return invvdm, be.const_matrix(vdm), m0
         else:
             raise ValueError('Invalid entropy filter formulation.')
 
@@ -128,13 +127,19 @@ class EntropyFilter(BaseShockCapturing):
         nefpts = eles.nupts if fpts_in_upts else eles.nupts + eles.nfpts
         ub = eles.shape.ubasis
 
+        # Solution point which coincides with each flux point
+        if fpts_in_upts:
+            fpts_map = eles.shape.fpts_map_upts.tolist()
+        else:
+            fpts_map = None
+
         return {
             'ndims': eles.ndims, 'nupts': eles.nupts,
             'nfpts': eles.nfpts, 'nefpts': nefpts,
             'nvars': eles.nvars, 'nfaces': nfaces,
             'c': cfg.items_as('constants', float),
             'order': eles.shape.order,
-            'fpts_in_upts': fpts_in_upts,
+            'fpts_in_upts': fpts_in_upts, 'fpts_map': fpts_map,
             'd_min': cfg.getfloat('solver-entropy-filter', 'd-min', 1e-6),
             'p_min': self._p_min,
             'e_tol': cfg.getfloat('solver-entropy-filter', 'e-tol', 1e-6),
@@ -186,7 +191,7 @@ class EntropyFilter(BaseShockCapturing):
         g.add_mpi_reqs(m['ent_fpts_recv'])
 
         # Run the entropy filter
-        g.add_all(k['eles/entropy_filter'])
+        g.add_all(k['eles/entropy_filter'], deps=k['eles/disu'])
 
         # Pack and send entropy face values to neighbours
         g.add_all(k['mpiint/ent_fpts_pack'], deps=k['eles/entropy_filter'])
@@ -197,8 +202,8 @@ class EntropyFilter(BaseShockCapturing):
         g.add_all(k['iint/comm_entropy'],
                   deps=k['eles/entropy_filter'] + k['mpiint/ent_fpts_pack'])
 
-        # BC entropy needs the solution at flux points (disu)
-        g.add_all(k['bcint/comm_entropy'], deps=k['eles/disu'])
+        # Compute common entropy at boundary interfaces
+        g.add_all(k['bcint/comm_entropy'], deps=k['eles/entropy_filter'])
 
     def add_to_graph_post_recv(self, g, k, deps):
         # Unpack MPI entropy data (may be empty when unpack is a no-op)
@@ -213,13 +218,13 @@ class EntropyFilter(BaseShockCapturing):
         g_filter = be.graph()
         g_filter.add_mpi_reqs(m['ent_fpts_recv'])
 
+        # Interpolate the solution to the flux points
+        g_filter.add_all(k['eles/disu'])
+
         # Run entropy filter then compute local entropy minima
-        g_filter.add_all(k['eles/entropy_filter'])
+        g_filter.add_all(k['eles/entropy_filter'], deps=k['eles/disu'])
         g_filter.add_all(k['eles/local_entropy'],
                          deps=k['eles/entropy_filter'])
-
-        # Interpolate to flux points (needed by bcint/comm_entropy)
-        g_filter.add_all(k['eles/disu'], deps=k['eles/entropy_filter'])
 
         # Pack and send entropy values to neighbours
         g_filter.add_all(k['mpiint/ent_fpts_pack'],
@@ -230,7 +235,7 @@ class EntropyFilter(BaseShockCapturing):
         # Compute common entropy minima at internal/boundary interfaces
         g_filter.add_all(k['iint/comm_entropy'], deps=k['eles/local_entropy'])
         g_filter.add_all(k['bcint/comm_entropy'],
-                         deps=k['eles/local_entropy'] + k['eles/disu'])
+                         deps=k['eles/local_entropy'])
         g_filter.commit()
 
         # Graph: MPI comm_entropy (if we have MPI interfaces)
@@ -246,4 +251,4 @@ class EntropyFilter(BaseShockCapturing):
         return g_filter,
 
     def postproc(self, be, k):
-        be.run_kernels(k['eles/entropy_postproc'])
+        be.run_kernels(k['eles/disu'] + k['eles/entropy_postproc'])

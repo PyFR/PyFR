@@ -75,22 +75,25 @@ class BaseAdvectionSystem(BaseSystem):
         g_intf.add_mpi_reqs(m['scal_fpts_recv'])
 
         # Interpolate the solution to the flux points
-        g_intf.add_all(k['eles/disu'], deps=k['eles/entropy_filter'])
+        g_intf.add_all(k['eles/disu'])
 
         # Shock capturing kernels which run before the solution exchange
         self.shock_capturing.add_to_graph_pre_recv(g_intf, k, m)
 
+        # Set dependencies for kernels which read the flux point solution
+        udeps = k['eles/disu'] + k['eles/entropy_filter']
+
         # Pack and send these interpolated solutions to our neighbours
-        g_intf.add_all(k['mpiint/scal_fpts_pack'], deps=k['eles/disu'])
+        g_intf.add_all(k['mpiint/scal_fpts_pack'], deps=udeps)
         for send, pack in zip(m['scal_fpts_send'],
                               k['mpiint/scal_fpts_pack']):
             g_intf.add_mpi_req(send, deps=[pack])
 
         # Compute the common normal flux at our internal/boundary interfaces
         g_intf.add_all(k['iint/comm_flux'],
-                       deps=k['eles/disu'] + k['mpiint/scal_fpts_pack'])
+                       deps=udeps + k['mpiint/scal_fpts_pack'])
         g_intf.add_all(k['bcint/comm_flux'],
-                       deps=k['eles/disu'] + k['bcint/comm_entropy'])
+                       deps=udeps + k['bcint/comm_entropy'])
 
         g_intf.commit()
 

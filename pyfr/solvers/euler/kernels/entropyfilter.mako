@@ -2,7 +2,7 @@
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
 <%include file='pyfr.solvers.euler.kernels.macros.eos'/>
 
-<%pyfr:macro name='get_minima' params='u, m0, dmin, pmin, emin'>
+<%pyfr:macro name='get_minima' params='u, uf, dmin, pmin, emin'>
     fpdtype_t d, p, e;
     fpdtype_t ui[${nvars}];
 
@@ -19,14 +19,13 @@
     }
 
     % if not fpts_in_upts:
-    fpdtype_t uf[${nvars}];
     for (int fidx = 0; fidx < ${nfpts}; fidx++)
     {
         % for vidx in range(nvars):
-        uf[${vidx}] = ${pyfr.dot('m0[fidx][{k}]', f'u[{{k}}][{vidx}]', k=nupts)};
+        ui[${vidx}] = uf[fidx][${vidx}];
         % endfor
 
-        ${pyfr.expand('compute_entropy', 'uf', 'd', 'p', 'e')};
+        ${pyfr.expand('compute_entropy', 'ui', 'd', 'p', 'e')};
         dmin = fmin(dmin, d); pmin = fmin(pmin, p); emin = fmin(emin, e);
     }
     % endif
@@ -86,6 +85,7 @@
 
 <%pyfr:kernel name='entropyfilter' ndim='1'
               u='inout fpdtype_t[${str(nupts)}][${str(nvars)}]'
+              uf='inout fpdtype_t[${str(nfpts)}][${str(nvars)}]'
               entmin_int='inout fpdtype_t[${str(nfaces)}]'
               ef_filter='out fpdtype_t[1]'
               vdm='in broadcast fpdtype_t[${str(nefpts)}][${str(nupts)}]'
@@ -101,7 +101,7 @@
     for (int fidx = 0; fidx < ${nfaces}; fidx++) entmin = fmin(entmin, entmin_int[fidx]);
 
     // Check if solution is within bounds
-    ${pyfr.expand('get_minima', 'u', 'm0', 'dmin', 'pmin', 'emin')};
+    ${pyfr.expand('get_minima', 'u', 'uf', 'dmin', 'pmin', 'emin')};
 
     // Compute mean quantities using per-element weights
     fpdtype_t uavg[${nvars}];
@@ -183,8 +183,24 @@
         u[${uidx}][${vidx}] += duavg[${vidx}];
         % endfor
 
+        // Interpolate the filtered solution to the flux points
+        % if fpts_in_upts:
+        % for fidx, vidx in pyfr.ndrange(nfpts, nvars):
+        uf[${fidx}][${vidx}] = u[${fpts_map[fidx]}][${vidx}];
+        % endfor
+        % else:
+        for (int fidx = 0; fidx < ${nfpts}; fidx++)
+        {
+            for (int vidx = 0; vidx < ${nvars}; vidx++)
+            {
+                uf[fidx][vidx] = ${pyfr.dot('m0[fidx][{k}]', 'u[{k}][vidx]',
+                                            k=nupts)};
+            }
+        }
+        % endif
+
         // Calculate minimum entropy from filtered solution
-        ${pyfr.expand('get_minima', 'u', 'm0', 'dmin', 'pmin', 'emin')};
+        ${pyfr.expand('get_minima', 'u', 'uf', 'dmin', 'pmin', 'emin')};
     }
     % endif
 
@@ -207,7 +223,14 @@
             u[${uidx}][${vidx}] += alpha*(uavg[${vidx}] - u[${uidx}][${vidx}]);
             % endfor
 
-            ${pyfr.expand('get_minima', 'u', 'm0', 'dmin', 'pmin', 'emin')};
+            for (int fidx = 0; fidx < ${nfpts}; fidx++)
+            {
+            % for vidx in range(1 if fvar == 'd' else nvars):
+                uf[fidx][${vidx}] += alpha*(uavg[${vidx}] - uf[fidx][${vidx}]);
+            % endfor
+            }
+
+            ${pyfr.expand('get_minima', 'u', 'uf', 'dmin', 'pmin', 'emin')};
         }
         % endfor
     }

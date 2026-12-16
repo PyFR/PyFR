@@ -25,21 +25,24 @@ class BaseAdvectionDiffusionSystem(BaseAdvectionSystem):
         g_soln.add_mpi_reqs(m['scal_fpts_recv'])
 
         # Interpolate the solution to the flux points
-        g_soln.add_all(k['eles/disu'], deps=k['eles/entropy_filter'])
+        g_soln.add_all(k['eles/disu'])
 
         # Shock capturing kernels which run before the solution exchange
         self.shock_capturing.add_to_graph_pre_recv(g_soln, k, m)
 
+        # Set dependencies for kernels which read the flux point solution
+        udeps = k['eles/disu'] + k['eles/entropy_filter']
+
         # Pack and send these interpolated solutions to our neighbours
-        g_soln.add_all(k['mpiint/scal_fpts_pack'], deps=k['eles/disu'])
+        g_soln.add_all(k['mpiint/scal_fpts_pack'], deps=udeps)
         for send, pack in zip(m['scal_fpts_send'],
                               k['mpiint/scal_fpts_pack']):
             g_soln.add_mpi_req(send, deps=[pack])
 
         # Compute the common solution at our internal/boundary interfaces
         g_soln.add_all(k['iint/con_u'],
-                       deps=k['eles/disu'] + k['mpiint/scal_fpts_pack'])
-        g_soln.add_all(k['bcint/con_u'], deps=k['eles/disu'])
+                       deps=udeps + k['mpiint/scal_fpts_pack'])
+        g_soln.add_all(k['bcint/con_u'], deps=udeps)
 
         g_soln.commit()
 
