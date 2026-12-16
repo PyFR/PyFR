@@ -45,6 +45,7 @@ class SubDOFMap:
         return getattr(self, f'_{kind}_canonical')(cnodes)
 
     def _fsrc(self, vdofs, neles):
+        # Locate each element's vdofs in the flattened point data
         return (np.arange(neles)[:, None] + vdofs*neles).ravel()
 
     def _corner_canonical(self, cn):

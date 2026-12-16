@@ -290,6 +290,7 @@ class AlltoallMixin:
             return (*sbuf, dtype), (*rbuf, dtype)
 
     def _alltoallv(self, comm, scountdisps, rcountdisps, svals, rvals=None):
+        # Allocate the receive buffer when none is supplied
         if rvals is None:
             n = rcountdisps[0].sum()
             rvals = np.empty((n, *svals.shape[1:]), dtype=svals.dtype)

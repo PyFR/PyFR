@@ -54,6 +54,7 @@ class Reducer:
         self.starts = np.cumsum(self.counts) - self.counts
 
     def __call__(self, values):
+        # Sum each key's values and return the totals to every contributor
         rv = self.dd.scatter(values)
         gv = np.add.reduceat(rv, self.starts, axis=0)
         return self.dd.gather(np.repeat(gv, self.counts, axis=0))
@@ -76,6 +77,7 @@ class CleanToGrid:
 
     @staticmethod
     def _class_rows(g, classes):
+        # Rows of the given classes, or all rows when they cover the kind
         if len(classes) == len(g.keys):
             return Ellipsis
         else:
@@ -240,10 +242,12 @@ class CleanToGrid:
                     self._scatter(psum, vdofvals[etype], plan[etype], buf,
                                   accum=i > 0)
 
+                # Sum the shared classes across ranks
                 rows = self._class_rows(g, g.defidx)
                 vals = psum[rows].reshape(len(g.defidx), g.nint, ncomp)
                 psum[rows] = g.reducer(vals).reshape(-1, ncomp)
 
+                # Divide by the number of contributions to each class
                 pv = psum.reshape(len(g.keys), g.nint, ncomp)
                 pv /= g.count[:, None, None]
 
@@ -283,6 +287,7 @@ class CleanToGrid:
                 offs = list(it.accumulate(ncomps[ids], initial=0))
                 efs = [items[i][0] for i in ids]
 
+                # Concatenate the batch's items along the component axis
                 bef = {}
                 for et in efs[0]:
                     parts = [ef[et] for ef in efs]
@@ -361,6 +366,8 @@ class FieldRecovery:
 
         shared = np.fromiter(mesh.shared_nodes.by_node, dtype=int)
         self.cleaner = CleanToGrid(cnodemap, divmap, nsvptsmap, shared)
+
+        # Map each element's boundary nodes onto the averaged values
         self.remap = {et: self.cleaner.layouts[et].remap.T.copy()
                       for et in mesh.spts}
 
@@ -369,19 +376,22 @@ class FieldRecovery:
         p, ubasis = shape.order, shape.ubasis
         ou = ubasis.ortho_basis_at(shape.upts)
 
-        # Build surface lifting and quadrature operators for each face
+        # Build surface correction and quadrature operators for each face
         n2g, fops = np.zeros((shape.ndims*shape.nupts, len(bnodes))), []
         for kind, proj, norm in shape.faces:
+            # Match the face nodes to their boundary nodes
             fnodes = subclass_where(BaseShape, name=kind).std_ele(p)
             pfnodes = proj_pts(proj, fnodes)
             fb = np.linalg.norm(bnodes - pfnodes[:, None], axis=2).argmin(1)
 
+            # Map face quadrature values to transformed gradient corrections
             qr = get_quadrule(kind, qdeg=max(2*p, 1))
             qpts = proj_pts(proj, qr.pts)
             oq = ou.T @ (ubasis.ortho_basis_at(qpts)*qr.wts)
             q2g = (np.asarray(norm)[:, None, None]*oq).reshape(-1, len(qpts))
             fn2q = get_basis(kind, p, fnodes).nodal_basis_at(qr.pts)
 
+            # Accumulate the nodal correction and record the face operators
             n2g[:, fb] += q2g @ fn2q
             fops.append((qpts, fb, ubasis.nodal_basis_at(qpts), fn2q, q2g))
 
@@ -461,7 +471,7 @@ class FieldRecovery:
             else:
                 urv = state(ulv, nl)
 
-            # Lift the residual boundary jump into the transformed gradients
+            # Correct the transformed gradients for the residual boundary jump
             nd = apply_op(fn2q, ndeltas[et][np.ix_(fb, vidxs, eidxs)])
             ur = np.stack(urv, axis=1).astype(ul.dtype, copy=False)
             dg = apply_op(q2g, ur - ul - nd)
