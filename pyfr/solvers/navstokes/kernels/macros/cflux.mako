@@ -1,7 +1,7 @@
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
 
-<%include file='pyfr.solvers.baseadvecdiff.kernels.macros.artvisc'/>
 <%include file='pyfr.solvers.euler.kernels.macros.rsolvers.${rsolver}'/>
+<%include file='pyfr.solvers.navstokes.kernels.macros.artvisc'/>
 <%include file='pyfr.solvers.navstokes.kernels.macros.viscous'/>
 
 ## The LDG flux weights are the common solution weights mirrored
@@ -15,13 +15,13 @@
 % if wl != 0:
     fpdtype_t fvl[${ndims}][${nvars}] = {{0}};
     ${pyfr.expand('viscous_flux_add', 'ul', 'gradul', 'fvl')};
-    ${pyfr.expand('artificial_viscosity_add', 'gradul', 'fvl', 'artvisc')};
+    ${pyfr.expand('artificial_viscosity_add', 'ul', 'gradul', 'fvl', 'artvisc')};
 % endif
 
 % if wr != 0:
     fpdtype_t fvr[${ndims}][${nvars}] = {{0}};
     ${pyfr.expand('viscous_flux_add', 'ur', 'gradur', 'fvr')};
-    ${pyfr.expand('artificial_viscosity_add', 'gradur', 'fvr', 'artvisc')};
+    ${pyfr.expand('artificial_viscosity_add', 'ur', 'gradur', 'fvr', 'artvisc')};
 % endif
 
 % for i in range(nvars):

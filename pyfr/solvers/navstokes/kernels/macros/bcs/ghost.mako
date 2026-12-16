@@ -1,7 +1,7 @@
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
 
-<%include file='pyfr.solvers.baseadvecdiff.kernels.macros.artvisc'/>
 <%include file='pyfr.solvers.euler.kernels.macros.rsolvers.${rsolver}'/>
+<%include file='pyfr.solvers.navstokes.kernels.macros.artvisc'/>
 <%include file='pyfr.solvers.navstokes.kernels.macros.viscous'/>
 
 <% tau = c['ldg-tau'] %>
@@ -14,7 +14,7 @@
 
     fpdtype_t fvr[${ndims}][${nvars}] = {{0}};
     ${pyfr.expand('viscous_flux_add', 'ur', 'gradur', 'fvr')};
-    ${pyfr.expand('artificial_viscosity_add', 'gradur', 'fvr', 'artvisc')};
+    ${pyfr.expand('artificial_viscosity_add', 'ur', 'gradur', 'fvr', 'artvisc')};
 
     // Inviscid (Riemann solve) state
     ${pyfr.expand('bc_rsolve_state', 'ul', 'nl', 'ur')};

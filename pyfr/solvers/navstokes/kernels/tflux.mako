@@ -3,6 +3,7 @@
 <%include file='pyfr.solvers.baseadvec.kernels.macros.smats'/>
 <%include file='pyfr.solvers.baseadvecdiff.kernels.macros.artvisc'/>
 <%include file='pyfr.solvers.baseadvecdiff.kernels.macros.transform_grad'/>
+<%include file='pyfr.solvers.navstokes.kernels.macros.artvisc'/>
 <%include file='pyfr.solvers.navstokes.kernels.macros.flux'/>
 
 <% gradu = 'gradu' if 'fused' in ktype else 'f' %>
@@ -39,7 +40,7 @@
 % if shock_capturing == 'artificial-viscosity':
     fpdtype_t artvisc;
     ${pyfr.expand('interp_artvisc', 'artvisc_vtx', 'avop', 'artvisc')};
-    ${pyfr.expand('artificial_viscosity_add', gradu, 'ftemp', 'artvisc')};
+    ${pyfr.expand('artificial_viscosity_add', 'u', gradu, 'ftemp', 'artvisc')};
 % endif
 
 % if phys:
