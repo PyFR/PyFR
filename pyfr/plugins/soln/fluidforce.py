@@ -22,8 +22,7 @@ class FluidForceIntegrator(SurfaceIntegrator):
 class FluidForcePlugin(PublishMixin, SeriesWriterMixin, BackendMixin,
                        BaseSolnPlugin):
     name = 'fluidforce'
-    systems = 'euler|navier-stokes'
-    dimensions = '2|3'
+    when = {'system': 'euler|navier-stokes'}
     trigger_actions = frozenset({'write'})
 
     def __init__(self, intg, cfgsect, suffix):

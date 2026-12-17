@@ -15,8 +15,6 @@ from pyfr.writers.native import NativeWriter
 
 class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
     name = 'tavg'
-    systems = '.*'
-    dimensions = '2|3'
     trigger_actions = frozenset({'write'})
 
     def __init__(self, intg, cfgsect, suffix=None):

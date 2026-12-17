@@ -1,6 +1,7 @@
 from collections import defaultdict
 import inspect
 import itertools as it
+import re
 import statistics
 
 from pyfr.backends.base import NullKernel
@@ -247,8 +248,11 @@ class BaseSystem:
     def _load_bc_inters(self, mesh, elemap, initsoln, serialiser):
         comm, rank, root = get_comm_rank_root()
 
-        bccls = self.bbcinterscls
-        bcmap = {b.type: b for b in subclasses(bccls, just_leaf=True)}
+        # Find the boundary conditions which support the system
+        tags = self.elementscls.tags(self.ndims, self.cfg)
+        bccls = subclasses(self.bbcinterscls, just_leaf=True)
+        bcmap = {b.type: b for b in bccls
+                 if all(re.fullmatch(p, tags[t]) for t, p in b.when.items())}
         bc_inters, bc_bindfns, bc_advfns = [], {}, {}
 
         prevcfg = initsoln.config if initsoln else None

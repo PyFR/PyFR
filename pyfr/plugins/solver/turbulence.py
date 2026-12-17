@@ -38,8 +38,7 @@ def pcg32rxs_m_xs(seed):
 
 class TurbulencePlugin(BaseSolverPlugin):
     name = 'turbulence'
-    systems = 'navier-stokes'
-    dimensions = '3'
+    when = {'system': 'navier-stokes', 'ndims': '3', 'eos': 'ideal'}
 
     def __init__(self, intg, cfgsect):
         super().__init__(intg, cfgsect)

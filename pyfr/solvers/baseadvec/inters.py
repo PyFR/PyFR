@@ -110,6 +110,7 @@ class BaseAdvectionMPIInters(ShockCapturingMixin, BaseInters):
 
 class BaseAdvectionBCInters(ShockCapturingMixin, BaseInters):
     type = None
+    when = {}
 
     @classmethod
     def common_consts(cls, cfg, cfgsect, ndims):

@@ -10,8 +10,6 @@ from pyfr.stats.provider import deriv_fields
 
 
 class TableDerivedPostProc(BasePostProcPlugin):
-    systems = '.*'
-    dimensions = '2|3'
     export_types = '.*'
 
     def __init__(self, name, source, cfg, export_type=None, kind=None,

@@ -8,8 +8,6 @@ from pyfr.util import first
 
 class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
     name = 'writer'
-    systems = '.*'
-    dimensions = '2|3'
     trigger_actions = frozenset({'write'})
 
     def __init__(self, intg, cfgsect, suffix=None):

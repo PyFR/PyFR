@@ -4,6 +4,8 @@ from pyfr.exprs import let
 
 
 class IdealGas:
+    name = 'ideal'
+
     # Bake every constant into the kernels
     externs = []
 

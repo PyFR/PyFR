@@ -133,6 +133,10 @@ class BaseFluidElements:
         return ['pyfr.solvers.euler']
 
     @classmethod
+    def tags(cls, ndims, cfg):
+        return super().tags(ndims, cfg) | {'eos': cls.eos(cfg).name}
+
+    @classmethod
     def eos_tplargs(cls, ndims, cfg):
         return {
             'ndims': ndims,

@@ -72,8 +72,7 @@ class FWHIntegrator(SurfaceIntegrator):
 
 class FWHPlugin(SurfaceRegionMixin, BaseSolnPlugin):
     name = 'fwh'
-    systems = 'euler|navier-stokes'
-    dimensions = '3'
+    when = {'system': 'euler|navier-stokes', 'ndims': '3'}
 
     def __init__(self, intg, cfgsect, suffix=None, *args, **kwargs):
         super().__init__(intg, cfgsect, suffix)

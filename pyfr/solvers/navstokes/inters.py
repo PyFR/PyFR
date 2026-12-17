@@ -187,6 +187,7 @@ class NavierStokesSlpAdiaWallBCInters(NavierStokesBaseBCInters):
 
 class NavierStokesCharRiemInvBCInters(NavierStokesBaseBCInters):
     type = 'char-riem-inv'
+    when = {'eos': 'ideal'}
     cflux_state = 'ghost'
 
     def __init__(self, be, lhs, elemap, cfgsect, cfg, bccomm):
@@ -225,6 +226,7 @@ class NavierStokesSubInflowFrvBCInters(NavierStokesBaseBCInters):
 
 class NavierStokesSubInflowFtpttangBCInters(NavierStokesBaseBCInters):
     type = 'sub-in-ftpttang'
+    when = {'eos': 'ideal'}
     cflux_state = 'ghost'
 
     def __init__(self, be, lhs, elemap, cfgsect, cfg, bccomm):

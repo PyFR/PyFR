@@ -94,8 +94,6 @@ class TavgBoundaryPostProcData(TavgDataMixin, BoundaryPostProcData):
 
 class StatsFinalisePostProc(BasePostProcPlugin):
     name = 'stats'
-    systems = '.*'
-    dimensions = '2|3'
     export_types = '.*'
 
     def __init__(self, source, cfg, export_type=None, kind=None, want=None):

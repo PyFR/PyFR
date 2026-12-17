@@ -9,8 +9,6 @@ from pyfr.util import first
 
 class ResidualPlugin(PublishMixin, BaseSolnPlugin):
     name = 'residual'
-    systems = '.*'
-    dimensions = '2|3'
 
     def __init__(self, intg, cfgsect, suffix):
         super().__init__(intg, cfgsect, suffix)

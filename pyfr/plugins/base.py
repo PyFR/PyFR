@@ -1,10 +1,11 @@
 import re
 
+from pyfr.plugins.common import get_elementscls
+
 
 class BasePlugin:
     name = None
-    systems = None
-    dimensions = None
+    when = {}
     suffix = None
     enabled = True
     nsteps = None
@@ -15,21 +16,15 @@ class BasePlugin:
     trigger_binds = {}
     trigger_fire_name = None
 
-    def __init__(self, *, cfg=None, cfgsect=None, ndims=None):
+    def __init__(self, *, cfg, cfgsect, ndims):
         self.cfg = cfg
         self.cfgsect = cfgsect
         self.ndims = ndims
 
-        if self.systems and cfg is not None:
-            system = cfg.get('solver', 'system')
-            if not re.fullmatch(self.systems, system):
-                raise RuntimeError(f'System {system} not supported by '
-                                   f'plugin {self.name}')
-
-        if self.dimensions and ndims is not None:
-            if not re.fullmatch(self.dimensions, str(ndims)):
-                raise RuntimeError(f'Dimensionality of {ndims} not '
-                                   f'supported by plugin {self.name}')
+        tags = get_elementscls(cfg).tags(ndims, cfg)
+        if not all(re.fullmatch(p, tags[t]) for t, p in self.when.items()):
+            raise RuntimeError(f'System properties {tags} not supported '
+                               f'by plugin {self.name}')
 
     def __call__(self, intg):
         pass

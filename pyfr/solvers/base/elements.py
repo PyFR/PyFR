@@ -48,6 +48,10 @@ class BaseElements:
         return []
 
     @staticmethod
+    def tags(ndims, cfg):
+        return {'system': cfg.get('solver', 'system'), 'ndims': str(ndims)}
+
+    @staticmethod
     def auxvars(ndims, cfg):
         return {}
 

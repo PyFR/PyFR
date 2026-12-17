@@ -101,6 +101,7 @@ class EulerSupOutflowBCInters(EulerBaseBCInters):
 
 class EulerCharRiemInvBCInters(EulerBaseBCInters):
     type = 'char-riem-inv'
+    when = {'eos': 'ideal'}
 
     def __init__(self, be, lhs, elemap, cfgsect, cfg, bccomm):
         super().__init__(be, lhs, elemap, cfgsect, cfg, bccomm)
@@ -121,6 +122,8 @@ class EulerSlpAdiaWallBCInters(EulerBaseBCInters):
 
 
 class ControlledBCMixin:
+    when = {'eos': 'ideal'}
+
     def __init__(self, be, lhs, elemap, cfgsect, cfg, bccomm):
         super().__init__(be, lhs, elemap, cfgsect, cfg, bccomm)
 
