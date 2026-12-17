@@ -1,4 +1,4 @@
-# Navier-Stokes statistics, 3D
+# Navier-Stokes statistics
 # Budget terms follow Pope (2000), sec. 7.3.5; all viscous
 # contractions are accumulated mu-weighted so that constant
 # and Sutherland viscosity share one set of definitions
@@ -8,45 +8,53 @@ field mu = mu
 # Solver-consistent mean velocity and pressure gradients
 field gux = grad_u_x
 field guy = grad_u_y
-field guz = grad_u_z
+field guz when ndims 3 = grad_u_z
 field gvx = grad_v_x
 field gvy = grad_v_y
-field gvz = grad_v_z
-field gwx = grad_w_x
-field gwy = grad_w_y
-field gwz = grad_w_z
+field gvz when ndims 3 = grad_v_z
+field gwx when ndims 3 = grad_w_x
+field gwy when ndims 3 = grad_w_y
+field gwz when ndims 3 = grad_w_z
 field gpx = grad_p_x
 field gpy = grad_p_y
-field gpz = grad_p_z
+field gpz when ndims 3 = grad_p_z
 # Gradients of the velocity second moments
 field duux = 2*u*grad_u_x
 field duuy = 2*u*grad_u_y
-field duuz = 2*u*grad_u_z
+field duuz when ndims 3 = 2*u*grad_u_z
 field duvx = grad_u_x*v + u*grad_v_x
 field duvy = grad_u_y*v + u*grad_v_y
-field duvz = grad_u_z*v + u*grad_v_z
-field duwx = grad_u_x*w + u*grad_w_x
-field duwy = grad_u_y*w + u*grad_w_y
-field duwz = grad_u_z*w + u*grad_w_z
+field duvz when ndims 3 = grad_u_z*v + u*grad_v_z
+field duwx when ndims 3 = grad_u_x*w + u*grad_w_x
+field duwy when ndims 3 = grad_u_y*w + u*grad_w_y
+field duwz when ndims 3 = grad_u_z*w + u*grad_w_z
 field dvvx = 2*v*grad_v_x
 field dvvy = 2*v*grad_v_y
-field dvvz = 2*v*grad_v_z
-field dvwx = grad_v_x*w + v*grad_w_x
-field dvwy = grad_v_y*w + v*grad_w_y
-field dvwz = grad_v_z*w + v*grad_w_z
-field dwwx = 2*w*grad_w_x
-field dwwy = 2*w*grad_w_y
-field dwwz = 2*w*grad_w_z
 # Mu-weighted velocity gradient contractions
-field euu = mu*(grad_u_x*grad_u_x + grad_u_y*grad_u_y + grad_u_z*grad_u_z)
-field euv = mu*(grad_u_x*grad_v_x + grad_u_y*grad_v_y + grad_u_z*grad_v_z)
-field euw = mu*(grad_u_x*grad_w_x + grad_u_y*grad_w_y + grad_u_z*grad_w_z)
-field evv = mu*(grad_v_x*grad_v_x + grad_v_y*grad_v_y + grad_v_z*grad_v_z)
-field evw = mu*(grad_v_x*grad_w_x + grad_v_y*grad_w_y + grad_v_z*grad_w_z)
-field eww = mu*(grad_w_x*grad_w_x + grad_w_y*grad_w_y + grad_w_z*grad_w_z)
+field euu when ndims 2 = mu*(grad_u_x*grad_u_x + grad_u_y*grad_u_y)
+field euv when ndims 2 = mu*(grad_u_x*grad_v_x + grad_u_y*grad_v_y)
+field evv when ndims 2 = mu*(grad_v_x*grad_v_x + grad_v_y*grad_v_y)
 
 # Transposed contraction for the true dissipation
-field eet
+field eet when ndims 2
+    mu*(grad_u_x*grad_u_x + 2*grad_u_y*grad_v_x + grad_v_y*grad_v_y)
+field dvvz when ndims 3 = 2*v*grad_v_z
+field dvwx when ndims 3 = grad_v_x*w + v*grad_w_x
+field dvwy when ndims 3 = grad_v_y*w + v*grad_w_y
+field dvwz when ndims 3 = grad_v_z*w + v*grad_w_z
+field dwwx when ndims 3 = 2*w*grad_w_x
+field dwwy when ndims 3 = 2*w*grad_w_y
+field dwwz when ndims 3 = 2*w*grad_w_z
+# Mu-weighted velocity gradient contractions
+field euu when ndims 3 = mu*(grad_u_x*grad_u_x + grad_u_y*grad_u_y + grad_u_z*grad_u_z)
+field euv when ndims 3 = mu*(grad_u_x*grad_v_x + grad_u_y*grad_v_y + grad_u_z*grad_v_z)
+field euw when ndims 3 = mu*(grad_u_x*grad_w_x + grad_u_y*grad_w_y + grad_u_z*grad_w_z)
+field evv when ndims 3 = mu*(grad_v_x*grad_v_x + grad_v_y*grad_v_y + grad_v_z*grad_v_z)
+field evw when ndims 3 = mu*(grad_v_x*grad_w_x + grad_v_y*grad_w_y + grad_v_z*grad_w_z)
+field eww when ndims 3 = mu*(grad_w_x*grad_w_x + grad_w_y*grad_w_y + grad_w_z*grad_w_z)
+
+# Transposed contraction for the true dissipation
+field eet when ndims 3
     mu*(grad_u_x*grad_u_x + grad_v_y*grad_v_y + grad_w_z*grad_w_z +
     2*(grad_u_y*grad_v_x + grad_u_z*grad_w_x + grad_v_z*grad_w_y))
 
@@ -55,82 +63,117 @@ field pdux = p*grad_u_x
 field dpux = grad_p_x*u + p*grad_u_x
 field pduy = p*grad_u_y
 field dpuy = grad_p_y*u + p*grad_u_y
-field pduz = p*grad_u_z
-field dpuz = grad_p_z*u + p*grad_u_z
+field pduz when ndims 3 = p*grad_u_z
+field dpuz when ndims 3 = grad_p_z*u + p*grad_u_z
 field pdvx = p*grad_v_x
 field dpvx = grad_p_x*v + p*grad_v_x
 field pdvy = p*grad_v_y
 field dpvy = grad_p_y*v + p*grad_v_y
-field pdvz = p*grad_v_z
-field dpvz = grad_p_z*v + p*grad_v_z
-field pdwx = p*grad_w_x
-field dpwx = grad_p_x*w + p*grad_w_x
-field pdwy = p*grad_w_y
-field dpwy = grad_p_y*w + p*grad_w_y
-field pdwz = p*grad_w_z
-field dpwz = grad_p_z*w + p*grad_w_z
 # Divergence of the triple velocity products
 
-field dtuu
+field dtuu when ndims 2 = u*u*(3*grad_u_x + grad_v_y) + 2*u*v*grad_u_y
+
+field dtuv when ndims 2 = 2*u*v*(grad_u_x + grad_v_y) + u*u*grad_v_x + v*v*grad_u_y
+
+field dtvv when ndims 2 = v*v*(grad_u_x + 3*grad_v_y) + 2*u*v*grad_v_x
+
+# Compressibility moments
+
+# Mean dilatation
+field d when ndims 2
+    (grad_u_x + grad_v_y)
+
+field dd when ndims 2 = (grad_u_x + grad_v_y)*(grad_u_x + grad_v_y)
+
+# Enstrophy
+field enst when ndims 2
+    (grad_v_x - grad_u_y)*(grad_v_x - grad_u_y)
+
+field pdil when ndims 2 = p*(grad_u_x + grad_v_y)
+field pdvz when ndims 3 = p*grad_v_z
+field dpvz when ndims 3 = grad_p_z*v + p*grad_v_z
+field pdwx when ndims 3 = p*grad_w_x
+field dpwx when ndims 3 = grad_p_x*w + p*grad_w_x
+field pdwy when ndims 3 = p*grad_w_y
+field dpwy when ndims 3 = grad_p_y*w + p*grad_w_y
+field pdwz when ndims 3 = p*grad_w_z
+field dpwz when ndims 3 = grad_p_z*w + p*grad_w_z
+# Divergence of the triple velocity products
+
+field dtuu when ndims 3
     u*u*(3*grad_u_x + grad_v_y + grad_w_z) + 2*u*(v*grad_u_y +
     w*grad_u_z)
 
-field dtuv
+field dtuv when ndims 3
     u*v*(2*grad_u_x + 2*grad_v_y + grad_w_z) + u*u*grad_v_x +
     v*v*grad_u_y + v*w*grad_u_z + u*w*grad_v_z
 
-field dtuw
+field dtuw when ndims 3
     u*w*(2*grad_u_x + grad_v_y + 2*grad_w_z) + u*u*grad_w_x +
     v*w*grad_u_y + u*v*grad_w_y + w*w*grad_u_z
 
-field dtvv
+field dtvv when ndims 3
     v*v*(grad_u_x + 3*grad_v_y + grad_w_z) + 2*v*(u*grad_v_x +
     w*grad_v_z)
 
-field dtvw
+field dtvw when ndims 3
     v*w*(grad_u_x + 2*grad_v_y + 2*grad_w_z) + u*w*grad_v_x +
     u*v*grad_w_x + v*v*grad_w_y + w*w*grad_v_z
 
-field dtww
+field dtww when ndims 3
     w*w*(grad_u_x + grad_v_y + 3*grad_w_z) + 2*w*(u*grad_w_x +
     v*grad_w_y)
 
 # Compressibility moments
 
 # Mean dilatation
-field d
+field d when ndims 3
     (grad_u_x + grad_v_y + grad_w_z)
 
-field dd = (grad_u_x + grad_v_y + grad_w_z)*(grad_u_x + grad_v_y + grad_w_z)
+field dd when ndims 3 = (grad_u_x + grad_v_y + grad_w_z)*(grad_u_x + grad_v_y + grad_w_z)
 
 # Enstrophy
-field enst
+field enst when ndims 3
     (grad_w_y - grad_v_z)*(grad_w_y - grad_v_z) + (grad_u_z -
     grad_w_x)*(grad_u_z - grad_w_x) + (grad_v_x - grad_u_y)*(grad_v_x -
     grad_u_y)
 
-field pdil = p*(grad_u_x + grad_v_y + grad_w_z)
+field pdil when ndims 3 = p*(grad_u_x + grad_v_y + grad_w_z)
 field pr = p*rho
 field rr = rho*rho
 # Centred Reynolds stresses; unclamped for budget use
 derived-hidden rcuu = uu - u*u
 derived-hidden rcuv = uv - u*v
-derived-hidden rcuw = uw - u*w
+derived-hidden rcuw when ndims 3 = uw - u*w
 derived-hidden rcvv = vv - v*v
-derived-hidden rcvw = vw - v*w
-derived-hidden rcww = ww - w*w
 # Reynolds stress transport budgets
 
 # P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
-derived rs-uu-production
+derived rs-uu-production when ndims 2
+    -2*(rcuu*gux + rcuv*guy)
+
+# C_ij = Uk ∂⟨ui'uj'⟩/∂xk
+derived rs-uu-convection when ndims 2
+    u*(duux - 2*u*gux) + v*(duuy - 2*u*guy)
+
+# T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
+derived rs-uu-turb-transport when ndims 2
+    -(dtuu - (3*(gux*uu + u*duux) - 6*u*u*gux + 2*(guy*uv + u*duvy) +
+    gvy*uu + v*duuy - 2*(2*u*v*guy + u*u*gvy)))
+derived-hidden rcvw when ndims 3 = vw - v*w
+derived-hidden rcww when ndims 3 = ww - w*w
+# Reynolds stress transport budgets
+
+# P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
+derived rs-uu-production when ndims 3
     -2*(rcuu*gux + rcuv*guy + rcuw*guz)
 
 # C_ij = Uk ∂⟨ui'uj'⟩/∂xk
-derived rs-uu-convection
+derived rs-uu-convection when ndims 3
     u*(duux - 2*u*gux) + v*(duuy - 2*u*guy) + w*(duuz - 2*u*guz)
 
 # T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
-derived rs-uu-turb-transport
+derived rs-uu-turb-transport when ndims 3
     -(dtuu - (3*(gux*uu + u*duux) - 6*u*u*gux + 2*(guy*uv + u*duvy) +
     gvy*uu + v*duuy - 2*(2*u*v*guy + u*u*gvy) + 2*(guz*uw + u*duwz) +
     gwz*uu + w*duuz - 2*(2*u*w*guz + u*u*gwz)))
@@ -148,7 +191,11 @@ derived rs-uu-visc-diffusion
     (mu/rho)*lap_rcuu
 
 # ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
-derived rs-uu-dissipation
+derived rs-uu-dissipation when ndims 2
+    2*(euu - mu*(gux*gux + guy*guy))/rho
+
+# ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
+derived rs-uu-dissipation when ndims 3
     2*(euu - mu*(gux*gux + guy*guy + guz*guz))/rho
 
 # Closure defect; should vanish when converged
@@ -163,16 +210,30 @@ set budget-uu
     rs-uu-dissipation rs-uu-residual
 
 # P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
-derived rs-uv-production
+derived rs-uv-production when ndims 2
+    -(rcuu*gvx + rcuv*(gux + gvy) + rcvv*guy)
+
+# C_ij = Uk ∂⟨ui'uj'⟩/∂xk
+derived rs-uv-convection when ndims 2
+    (u*(duvx - v*gux - u*gvx) + v*(duvy - v*guy - u*gvy))
+
+# T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
+derived rs-uv-turb-transport when ndims 2
+    -(dtuv - (2*(gux*uv + u*duvx) + gvx*uu + v*duux - 2*(2*u*v*gux +
+    u*u*gvx) + guy*vv + u*dvvy + 2*(gvy*uv + v*duvy) - 2*(v*v*guy +
+    2*u*v*gvy)))
+
+# P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
+derived rs-uv-production when ndims 3
     -(rcuu*gvx + rcuv*(gux + gvy) + rcvv*guy + rcuw*gvz + rcvw*guz)
 
 # C_ij = Uk ∂⟨ui'uj'⟩/∂xk
-derived rs-uv-convection
+derived rs-uv-convection when ndims 3
     (u*(duvx - v*gux - u*gvx) + v*(duvy - v*guy - u*gvy) + w*(duvz -
     v*guz - u*gvz))
 
 # T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
-derived rs-uv-turb-transport
+derived rs-uv-turb-transport when ndims 3
     -(dtuv - (2*(gux*uv + u*duvx) + gvx*uu + v*duux - 2*(2*u*v*gux +
     u*u*gvx) + guy*vv + u*dvvy + 2*(gvy*uv + v*duvy) - 2*(v*v*guy +
     2*u*v*gvy) + guz*vw + u*dvwz + gvz*uw + v*duwz + gwz*uv + w*duvz -
@@ -191,7 +252,11 @@ derived rs-uv-visc-diffusion
     (mu/rho)*lap_rcuv
 
 # ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
-derived rs-uv-dissipation
+derived rs-uv-dissipation when ndims 2
+    2*(euv - mu*(gux*gvx + guy*gvy))/rho
+
+# ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
+derived rs-uv-dissipation when ndims 3
     2*(euv - mu*(gux*gvx + guy*gvy + guz*gvz))/rho
 
 # Closure defect; should vanish when converged
@@ -206,58 +271,71 @@ set budget-uv
     rs-uv-dissipation rs-uv-residual
 
 # P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
-derived rs-uw-production
+derived rs-vv-production when ndims 2
+    -2*(rcuv*gvx + rcvv*gvy)
+
+# C_ij = Uk ∂⟨ui'uj'⟩/∂xk
+derived rs-vv-convection when ndims 2
+    u*(dvvx - 2*v*gvx) + v*(dvvy - 2*v*gvy)
+
+# T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
+derived rs-vv-turb-transport when ndims 2
+    -(dtvv - (2*(gvx*uv + v*duvx) + gux*vv + u*dvvx - 2*(2*u*v*gvx +
+    v*v*gux) + 3*(gvy*vv + v*dvvy) - 6*v*v*gvy))
+
+# P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
+derived rs-uw-production when ndims 3
     -(rcuu*gwx + rcuw*(gux + gwz) + rcuv*gwy + rcvw*guy + rcww*guz)
 
 # C_ij = Uk ∂⟨ui'uj'⟩/∂xk
-derived rs-uw-convection
+derived rs-uw-convection when ndims 3
     (u*(duwx - w*gux - u*gwx) + v*(duwy - w*guy - u*gwy) + w*(duwz -
     w*guz - u*gwz))
 
 # T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
-derived rs-uw-turb-transport
+derived rs-uw-turb-transport when ndims 3
     -(dtuw - (2*(gux*uw + u*duwx) + gwx*uu + w*duux - 2*(2*u*w*gux +
     u*u*gwx) + guy*vw + u*dvwy + gwy*uv + w*duvy + gvy*uw + v*duwy -
     2*(guy*w*v + u*gwy*v + u*w*gvy) + guz*ww + u*dwwz + 2*(gwz*uw +
     w*duwz) - 2*(w*w*guz + 2*u*w*gwz)))
 
 # PT_ij = -(∂⟨p'uj'⟩/∂xi + ∂⟨p'ui'⟩/∂xj)/ρ
-derived rs-uw-press-transport
+derived rs-uw-press-transport when ndims 3
     -(dpuz - (gpz*u + p*guz) + dpwx - (gpx*w + p*gwx))/rho
 
 # R_ij = ⟨p'(∂ui'/∂xj + ∂uj'/∂xi)⟩/ρ
-derived rs-uw-press-strain
+derived rs-uw-press-strain when ndims 3
     (pduz + pdwx - p*(guz + gwx))/rho
 
 # D_ij = ν ∇²⟨ui'uj'⟩
-derived rs-uw-visc-diffusion
+derived rs-uw-visc-diffusion when ndims 3
     (mu/rho)*lap_rcuw
 
 # ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
-derived rs-uw-dissipation
+derived rs-uw-dissipation when ndims 3
     2*(euw - mu*(gux*gwx + guy*gwy + guz*gwz))/rho
 
 # Closure defect; should vanish when converged
-derived rs-uw-residual
+derived rs-uw-residual when ndims 3
     rs-uw-production + rs-uw-press-strain + rs-uw-press-transport +
     rs-uw-turb-transport + rs-uw-visc-diffusion - rs-uw-dissipation -
     rs-uw-convection
 
-set budget-uw
+set budget-uw when ndims 3
     rs-uw-production rs-uw-convection rs-uw-turb-transport
     rs-uw-press-transport rs-uw-press-strain rs-uw-visc-diffusion
     rs-uw-dissipation rs-uw-residual
 
 # P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
-derived rs-vv-production
+derived rs-vv-production when ndims 3
     -2*(rcuv*gvx + rcvv*gvy + rcvw*gvz)
 
 # C_ij = Uk ∂⟨ui'uj'⟩/∂xk
-derived rs-vv-convection
+derived rs-vv-convection when ndims 3
     u*(dvvx - 2*v*gvx) + v*(dvvy - 2*v*gvy) + w*(dvvz - 2*v*gvz)
 
 # T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
-derived rs-vv-turb-transport
+derived rs-vv-turb-transport when ndims 3
     -(dtvv - (2*(gvx*uv + v*duvx) + gux*vv + u*dvvx - 2*(2*u*v*gvx +
     v*v*gux) + 3*(gvy*vv + v*dvvy) - 6*v*v*gvy + 2*(gvz*vw + v*dvwz) +
     gwz*vv + w*dvvz - 2*(2*v*w*gvz + v*v*gwz)))
@@ -275,7 +353,11 @@ derived rs-vv-visc-diffusion
     (mu/rho)*lap_rcvv
 
 # ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
-derived rs-vv-dissipation
+derived rs-vv-dissipation when ndims 2
+    2*(evv - mu*(gvx*gvx + gvy*gvy))/rho
+
+# ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
+derived rs-vv-dissipation when ndims 3
     2*(evv - mu*(gvx*gvx + gvy*gvy + gvz*gvz))/rho
 
 # Closure defect; should vanish when converged
@@ -289,86 +371,120 @@ set budget-vv
     rs-vv-press-transport rs-vv-press-strain rs-vv-visc-diffusion
     rs-vv-dissipation rs-vv-residual
 
+# TKE budget terms as half-traces of the stress budgets
+
 # P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
-derived rs-vw-production
+derived tke-production when ndims 2
+    -(rcuu*gux + rcuv*(guy + gvx) + rcvv*gvy)
+
+# C_ij = Uk ∂⟨ui'uj'⟩/∂xk
+derived tke-convection when ndims 2
+    0.5*(u*(duux - 2*u*gux + dvvx - 2*v*gvx) + v*(duuy - 2*u*guy +
+    dvvy - 2*v*gvy))
+
+# T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
+derived tke-turb-transport when ndims 2
+    0.5*(-(dtuu - (3*(gux*uu + u*duux) - 6*u*u*gux + 2*(guy*uv +
+    u*duvy) + gvy*uu + v*duuy - 2*(2*u*v*guy + u*u*gvy))) - (dtvv -
+    (2*(gvx*uv + v*duvx) + gux*vv + u*dvvx - 2*(2*u*v*gvx + v*v*gux) +
+    3*(gvy*vv + v*dvvy) - 6*v*v*gvy)))
+
+# PT_ij = -(∂⟨p'uj'⟩/∂xi + ∂⟨p'ui'⟩/∂xj)/ρ
+derived tke-press-transport when ndims 2
+    -(dpux - (gpx*u + p*gux) + dpvy - (gpy*v + p*gvy))/rho
+
+# R_ij = ⟨p'(∂ui'/∂xj + ∂uj'/∂xi)⟩/ρ
+derived tke-press-dilatation when ndims 2
+    (pdux + pdvy - p*(gux + gvy))/rho
+
+# D_ij = ν ∇²⟨ui'uj'⟩
+derived tke-visc-diffusion when ndims 2
+    0.5*(mu/rho)*(lap_rcuu + lap_rcvv)
+
+# ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
+derived eps when ndims 2
+    (euu + evv - mu*(gux*gux + guy*guy + gvx*gvx + gvy*gvy))/rho
+
+# P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
+derived rs-vw-production when ndims 3
     -(rcuv*gwx + rcuw*gvx + rcvv*gwy + rcvw*(gvy + gwz) + rcww*gvz)
 
 # C_ij = Uk ∂⟨ui'uj'⟩/∂xk
-derived rs-vw-convection
+derived rs-vw-convection when ndims 3
     (u*(dvwx - w*gvx - v*gwx) + v*(dvwy - w*gvy - v*gwy) + w*(dvwz -
     w*gvz - v*gwz))
 
 # T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
-derived rs-vw-turb-transport
+derived rs-vw-turb-transport when ndims 3
     -(dtvw - (gvx*uw + v*duwx + gwx*uv + w*duvx + gux*vw + u*dvwx -
     2*(gvx*w*u + v*gwx*u + v*w*gux) + 2*(gvy*vw + v*dvwy) + gwy*vv +
     w*dvvy - 2*(2*v*w*gvy + v*v*gwy) + gvz*ww + v*dwwz + 2*(gwz*vw +
     w*dvwz) - 2*(w*w*gvz + 2*v*w*gwz)))
 
 # PT_ij = -(∂⟨p'uj'⟩/∂xi + ∂⟨p'ui'⟩/∂xj)/ρ
-derived rs-vw-press-transport
+derived rs-vw-press-transport when ndims 3
     -(dpvz - (gpz*v + p*gvz) + dpwy - (gpy*w + p*gwy))/rho
 
 # R_ij = ⟨p'(∂ui'/∂xj + ∂uj'/∂xi)⟩/ρ
-derived rs-vw-press-strain
+derived rs-vw-press-strain when ndims 3
     (pdvz + pdwy - p*(gvz + gwy))/rho
 
 # D_ij = ν ∇²⟨ui'uj'⟩
-derived rs-vw-visc-diffusion
+derived rs-vw-visc-diffusion when ndims 3
     (mu/rho)*lap_rcvw
 
 # ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
-derived rs-vw-dissipation
+derived rs-vw-dissipation when ndims 3
     2*(evw - mu*(gvx*gwx + gvy*gwy + gvz*gwz))/rho
 
 # Closure defect; should vanish when converged
-derived rs-vw-residual
+derived rs-vw-residual when ndims 3
     rs-vw-production + rs-vw-press-strain + rs-vw-press-transport +
     rs-vw-turb-transport + rs-vw-visc-diffusion - rs-vw-dissipation -
     rs-vw-convection
 
-set budget-vw
+set budget-vw when ndims 3
     rs-vw-production rs-vw-convection rs-vw-turb-transport
     rs-vw-press-transport rs-vw-press-strain rs-vw-visc-diffusion
     rs-vw-dissipation rs-vw-residual
 
 # P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
-derived rs-ww-production
+derived rs-ww-production when ndims 3
     -2*(rcuw*gwx + rcvw*gwy + rcww*gwz)
 
 # C_ij = Uk ∂⟨ui'uj'⟩/∂xk
-derived rs-ww-convection
+derived rs-ww-convection when ndims 3
     u*(dwwx - 2*w*gwx) + v*(dwwy - 2*w*gwy) + w*(dwwz - 2*w*gwz)
 
 # T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
-derived rs-ww-turb-transport
+derived rs-ww-turb-transport when ndims 3
     -(dtww - (2*(gwx*uw + w*duwx) + gux*ww + u*dwwx - 2*(2*u*w*gwx +
     w*w*gux) + 2*(gwy*vw + w*dvwy) + gvy*ww + v*dwwy - 2*(2*v*w*gwy +
     w*w*gvy) + 3*(gwz*ww + w*dwwz) - 6*w*w*gwz))
 
 # PT_ij = -(∂⟨p'uj'⟩/∂xi + ∂⟨p'ui'⟩/∂xj)/ρ
-derived rs-ww-press-transport
+derived rs-ww-press-transport when ndims 3
     -2*(dpwz - (gpz*w + p*gwz))/rho
 
 # R_ij = ⟨p'(∂ui'/∂xj + ∂uj'/∂xi)⟩/ρ
-derived rs-ww-press-strain
+derived rs-ww-press-strain when ndims 3
     2*(pdwz - p*gwz)/rho
 
 # D_ij = ν ∇²⟨ui'uj'⟩
-derived rs-ww-visc-diffusion
+derived rs-ww-visc-diffusion when ndims 3
     (mu/rho)*lap_rcww
 
 # ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
-derived rs-ww-dissipation
+derived rs-ww-dissipation when ndims 3
     2*(eww - mu*(gwx*gwx + gwy*gwy + gwz*gwz))/rho
 
 # Closure defect; should vanish when converged
-derived rs-ww-residual
+derived rs-ww-residual when ndims 3
     rs-ww-production + rs-ww-press-strain + rs-ww-press-transport +
     rs-ww-turb-transport + rs-ww-visc-diffusion - rs-ww-dissipation -
     rs-ww-convection
 
-set budget-ww
+set budget-ww when ndims 3
     rs-ww-production rs-ww-convection rs-ww-turb-transport
     rs-ww-press-transport rs-ww-press-strain rs-ww-visc-diffusion
     rs-ww-dissipation rs-ww-residual
@@ -376,18 +492,18 @@ set budget-ww
 # TKE budget terms as half-traces of the stress budgets
 
 # P_ij = -⟨ui'uk'⟩ ∂Uj/∂xk - ⟨uj'uk'⟩ ∂Ui/∂xk
-derived tke-production
+derived tke-production when ndims 3
     -(rcuu*gux + rcuv*(guy + gvx) + rcuw*(guz + gwx) + rcvv*gvy +
     rcvw*(gvz + gwy) + rcww*gwz)
 
 # C_ij = Uk ∂⟨ui'uj'⟩/∂xk
-derived tke-convection
+derived tke-convection when ndims 3
     0.5*(u*(duux - 2*u*gux + dvvx - 2*v*gvx + dwwx - 2*w*gwx) +
     v*(duuy - 2*u*guy + dvvy - 2*v*gvy + dwwy - 2*w*gwy) + w*(duuz -
     2*u*guz + dvvz - 2*v*gvz + dwwz - 2*w*gwz))
 
 # T_ij = -∂⟨ui'uj'uk'⟩/∂xk via runtime flux divergences
-derived tke-turb-transport
+derived tke-turb-transport when ndims 3
     0.5*(-(dtuu - (3*(gux*uu + u*duux) - 6*u*u*gux + 2*(guy*uv +
     u*duvy) + gvy*uu + v*duuy - 2*(2*u*v*guy + u*u*gvy) + 2*(guz*uw +
     u*duwz) + gwz*uu + w*duuz - 2*(2*u*w*guz + u*u*gwz))) - (dtvv -
@@ -399,20 +515,20 @@ derived tke-turb-transport
     w*dwwz) - 6*w*w*gwz)))
 
 # PT_ij = -(∂⟨p'uj'⟩/∂xi + ∂⟨p'ui'⟩/∂xj)/ρ
-derived tke-press-transport
+derived tke-press-transport when ndims 3
     -(dpux - (gpx*u + p*gux) + dpvy - (gpy*v + p*gvy) +
     dpwz - (gpz*w + p*gwz))/rho
 
 # R_ij = ⟨p'(∂ui'/∂xj + ∂uj'/∂xi)⟩/ρ
-derived tke-press-dilatation
+derived tke-press-dilatation when ndims 3
     (pdux + pdvy + pdwz - p*(gux + gvy + gwz))/rho
 
 # D_ij = ν ∇²⟨ui'uj'⟩
-derived tke-visc-diffusion
+derived tke-visc-diffusion when ndims 3
     0.5*(mu/rho)*(lap_rcuu + lap_rcvv + lap_rcww)
 
 # ε_ij = 2ν ⟨∂ui'/∂xk ∂uj'/∂xk⟩
-derived eps
+derived eps when ndims 3
     (euu + evv + eww - mu*(gux*gux + guy*guy + guz*guz + gvx*gvx +
     gvy*gvy + gvz*gvz + gwx*gwx + gwy*gwy + gwz*gwz))/rho
 
@@ -463,7 +579,11 @@ set scales
     res-taylor
 
 # Dissipation upgraded with the transposed term
-derived eps-true
+derived eps-true when ndims 2
+    eps + (eet - mu*(gux*gux + 2*guy*gvx + gvy*gvy))/rho
+
+# Dissipation upgraded with the transposed term
+derived eps-true when ndims 3
     eps + (eet - mu*(gux*gux + gvy*gvy + gwz*gwz + 2*(guy*gvx +
     guz*gwx + gvz*gwy)))/rho
 
@@ -472,12 +592,26 @@ set scales-exact
 
 # Velocity-gradient tensor invariants
 
+# Second invariant Q = det(A) in 2D
+field invq when ndims 2
+    grad_u_x*grad_v_y - grad_u_y*grad_v_x
+
+field invqq when ndims 2
+    (grad_u_x*grad_v_y - grad_u_y*grad_v_x)*(grad_u_x*grad_v_y -
+    grad_u_y*grad_v_x)
+
+# Q of the mean velocity gradient tensor
+derived q-mean when ndims 2
+    gux*gvy - guy*gvx
+
+# Velocity-gradient tensor invariants
+
 # Second invariant Q = -A_ij A_ji / 2
-field invq
+field invq when ndims 3
     -0.5*(grad_u_x*grad_u_x + grad_v_y*grad_v_y + grad_w_z*grad_w_z +
     2*(grad_u_y*grad_v_x + grad_u_z*grad_w_x + grad_v_z*grad_w_y))
 
-field invqq
+field invqq when ndims 3
     0.25*(grad_u_x*grad_u_x + grad_v_y*grad_v_y + grad_w_z*grad_w_z +
     2*(grad_u_y*grad_v_x + grad_u_z*grad_w_x +
     grad_v_z*grad_w_y))*(grad_u_x*grad_u_x + grad_v_y*grad_v_y +
@@ -485,12 +619,12 @@ field invqq
     grad_v_z*grad_w_y))
 
 # Third invariant R = -det(A)
-field invr
+field invr when ndims 3
     -(grad_u_x*(grad_v_y*grad_w_z - grad_v_z*grad_w_y) -
     grad_u_y*(grad_v_x*grad_w_z - grad_v_z*grad_w_x) +
     grad_u_z*(grad_v_x*grad_w_y - grad_v_y*grad_w_x))
 
-field invrr
+field invrr when ndims 3
     (grad_u_x*(grad_v_y*grad_w_z - grad_v_z*grad_w_y) -
     grad_u_y*(grad_v_x*grad_w_z - grad_v_z*grad_w_x) +
     grad_u_z*(grad_v_x*grad_w_y -
@@ -500,37 +634,55 @@ field invrr
     grad_v_y*grad_w_x))
 
 # Q of the mean velocity gradient tensor
-derived q-mean
+derived q-mean when ndims 3
     -0.5*(gux*gux + gvy*gvy + gwz*gwz + 2*(guy*gvx + guz*gwx +
     gvz*gwy))
 
 # R of the mean velocity gradient tensor
-derived r-mean
+derived r-mean when ndims 3
     -(gux*(gvy*gwz - gvz*gwy) - guy*(gvx*gwz - gvz*gwx) + guz*(gvx*gwy -
     gvy*gwx))
 
 derived q-rms = sqrt(max(invqq - invq*invq, 0))
-derived r-rms = sqrt(max(invrr - invr*invr, 0))
+derived r-rms when ndims 3 = sqrt(max(invrr - invr*invr, 0))
 
 # First invariant P = -a_kk
 derived invp = -d
 
 derived invp-rms = sqrt(max(dd - d*d, 0))
 
-set vgt
+set vgt when ndims 2
+    invq q-rms q-mean invp invp-rms
+
+# Bounded invariants of Das & Girimaji with A^2 = A_ij A_ij
+
+# Normalised dilatation a_kk/A, bounded by sqrt(2) in 2D
+field invpb when ndims 2
+    (grad_u_x + grad_v_y)/sqrt(grad_u_x*grad_u_x + grad_u_y*grad_u_y +
+    grad_v_x*grad_v_x + grad_v_y*grad_v_y + 1e-30)
+
+# Bounded second invariant q = Q/A^2, bounded by 1/2
+field invqb when ndims 2
+    (grad_u_x*grad_v_y - grad_u_y*grad_v_x)/(grad_u_x*grad_u_x +
+    grad_u_y*grad_u_y + grad_v_x*grad_v_x + grad_v_y*grad_v_y + 1e-30)
+
+set vgt-bounded when ndims 2
+    vgt invpb invqb
+
+set vgt when ndims 3
     invq invr q-rms r-rms q-mean r-mean invp invp-rms
 
 # Bounded invariants of Das & Girimaji with A^2 = A_ij A_ij
 
 # Normalised dilatation a_kk/A, bounded by sqrt(3) in 3D
-field invpb
+field invpb when ndims 3
     (grad_u_x + grad_v_y + grad_w_z)/sqrt(grad_u_x*grad_u_x +
     grad_u_y*grad_u_y + grad_u_z*grad_u_z + grad_v_x*grad_v_x +
     grad_v_y*grad_v_y + grad_v_z*grad_v_z + grad_w_x*grad_w_x +
     grad_w_y*grad_w_y + grad_w_z*grad_w_z + 1e-30)
 
 # Bounded second invariant q = Q/A^2, bounded by 1/2
-field invqb
+field invqb when ndims 3
     -0.5*(grad_u_x*grad_u_x + grad_v_y*grad_v_y + grad_w_z*grad_w_z +
     2*(grad_u_y*grad_v_x + grad_u_z*grad_w_x +
     grad_v_z*grad_w_y))/(grad_u_x*grad_u_x + grad_u_y*grad_u_y +
@@ -539,7 +691,7 @@ field invqb
     grad_w_z*grad_w_z + 1e-30)
 
 # Bounded third invariant r = R/A^3, bounded by 1/(3*sqrt(3))
-field invrb
+field invrb when ndims 3
     -(grad_u_x*(grad_v_y*grad_w_z - grad_v_z*grad_w_y) -
     grad_u_y*(grad_v_x*grad_w_z - grad_v_z*grad_w_x) +
     grad_u_z*(grad_v_x*grad_w_y -
@@ -548,42 +700,60 @@ field invrb
     grad_v_z*grad_v_z + grad_w_x*grad_w_x + grad_w_y*grad_w_y +
     grad_w_z*grad_w_z + 1e-30, 1.5)
 
-set vgt-bounded
+set vgt-bounded when ndims 3
     vgt invpb invqb invrb
 
 # Wall statistics from mean mu-weighted velocity gradients
 field mgux = mu*grad_u_x
 field mguy = mu*grad_u_y
-field mguz = mu*grad_u_z
+field mguz when ndims 3 = mu*grad_u_z
 field mgvx = mu*grad_v_x
 field mgvy = mu*grad_v_y
-field mgvz = mu*grad_v_z
-field mgwx = mu*grad_w_x
-field mgwy = mu*grad_w_y
-field mgwz = mu*grad_w_z
+field mgvz when ndims 3 = mu*grad_v_z
+field mgwx when ndims 3 = mu*grad_w_x
+field mgwy when ndims 3 = mu*grad_w_y
+field mgwz when ndims 3 = mu*grad_w_z
 field mqx = kappa*grad_cpT_x
 field mqy = kappa*grad_cpT_y
-field mqz = kappa*grad_cpT_z
 # Mean wall quantities; boundary exports only
 
 # Mean viscous traction component
-derived trac-x
+derived trac-x when ndims 2
+    2*mgux*norm_x + (mguy + mgvx)*norm_y
+
+# Mean viscous traction component
+derived trac-y when ndims 2
+    (mgvx + mguy)*norm_x + 2*mgvy*norm_y
+
+# Normal component of the mean traction
+derived trac-n when ndims 2
+    trac-x*norm_x + trac-y*norm_y
+
+# Magnitude of the mean tangential traction
+derived tau-wall when ndims 2
+    sqrt((trac-x - trac-n*norm_x)*(trac-x - trac-n*norm_x) + (trac-y -
+    trac-n*norm_y)*(trac-y - trac-n*norm_y))
+field mqz when ndims 3 = kappa*grad_cpT_z
+# Mean wall quantities; boundary exports only
+
+# Mean viscous traction component
+derived trac-x when ndims 3
     2*mgux*norm_x + (mguy + mgvx)*norm_y + (mguz + mgwx)*norm_z
 
 # Mean viscous traction component
-derived trac-y
+derived trac-y when ndims 3
     (mgvx + mguy)*norm_x + 2*mgvy*norm_y + (mgvz + mgwy)*norm_z
 
 # Mean viscous traction component
-derived trac-z
+derived trac-z when ndims 3
     (mgwx + mguz)*norm_x + (mgwy + mgvz)*norm_y + 2*mgwz*norm_z
 
 # Normal component of the mean traction
-derived trac-n
+derived trac-n when ndims 3
     trac-x*norm_x + trac-y*norm_y + trac-z*norm_z
 
 # Magnitude of the mean tangential traction
-derived tau-wall
+derived tau-wall when ndims 3
     sqrt((trac-x - trac-n*norm_x)*(trac-x - trac-n*norm_x) + (trac-y -
     trac-n*norm_y)*(trac-y - trac-n*norm_y) + (trac-z -
     trac-n*norm_z)*(trac-z - trac-n*norm_z))
@@ -601,10 +771,17 @@ derived yplus
     boundary_dist*u-tau*rho/mu
 
 # Mean wall heat flux; positive into the wall
-derived q-wall
+derived q-wall when ndims 2
+    -(mqx*norm_x + mqy*norm_y)
+
+set wall when ndims 2
+    trac-x trac-y trac-n tau-wall cf u-tau yplus
+
+# Mean wall heat flux; positive into the wall
+derived q-wall when ndims 3
     -(mqx*norm_x + mqy*norm_y + mqz*norm_z)
 
-set wall
+set wall when ndims 3
     trac-x trac-y trac-z trac-n tau-wall cf u-tau yplus
 
 set wall-heat
@@ -613,7 +790,13 @@ set wall-heat
 # Compressibility diagnostics
 
 # Solenoidal dissipation from fluctuating vorticity
-derived eps-sol
+derived eps-sol when ndims 2
+    (mu/rho)*(enst - ((gvx - guy)*(gvx - guy)))
+
+# Compressibility diagnostics
+
+# Solenoidal dissipation from fluctuating vorticity
+derived eps-sol when ndims 3
     (mu/rho)*(enst - ((gwy - gvz)*(gwy - gvz) + (guz - gwx)*(guz -
     gwx) + (gvx - guy)*(gvx - guy)))
 
@@ -622,7 +805,11 @@ derived eps-dil
     (4/3)*(mu/rho)*(dd - d*d)
 
 # Pressure-dilatation correlation
-derived press-dilatation
+derived press-dilatation when ndims 2
+    (pdil - p*(gux + gvy))/rho
+
+# Pressure-dilatation correlation
+derived press-dilatation when ndims 3
     (pdil - p*(gux + gvy + gwz))/rho
 
 # Turbulent Mach number

@@ -1,4 +1,4 @@
-# Euler instantaneous derived quantities, 2D
+# Euler instantaneous derived quantities
 
 # Pressure coefficient
 derived cp requires rho-inf u-inf p-inf

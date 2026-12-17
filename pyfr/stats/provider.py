@@ -110,7 +110,7 @@ class StatsTables:
 
         # Each table is a resource directory inside a solver package
         for t in elementscls.stats_tables(cfg):
-            path = files(t).joinpath('stats', f'{kind}-{ndims}d.txt')
+            path = files(t).joinpath('stats', f'{kind}.txt')
             reg, sets, req = _parse_table(path.read_text(), tags)
 
             # Later tables may add to, but never redefine, quantities
