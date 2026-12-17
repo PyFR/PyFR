@@ -34,9 +34,6 @@ class FluidForcePlugin(PublishMixin, SeriesWriterMixin, BackendMixin,
         # Check if we need to compute viscous force
         self._viscous = 'navier-stokes' in intg.system.name
 
-        # Viscous correction
-        self._viscorr = self.cfg.get('solver', 'viscosity-correction', 'none')
-
         # Constant variables
         self._constants = self.cfg.items_as('constants', float)
 
@@ -195,8 +192,7 @@ class FluidForcePlugin(PublishMixin, SeriesWriterMixin, BackendMixin,
             tplargs = {
                 'ndims': self.ndims, 'nvars': self.nvars, 'nupts': nupts,
                 'nfpts': nfpts, 'nout': self._nout, 'viscous': self._viscous,
-                'visc_corr': self._viscorr, 'mcomp': self._mcomp,
-                'c': self._constants
+                'mcomp': self._mcomp, 'c': self._constants
             }
 
             # Solution view into scal_upts[uidx]
@@ -213,7 +209,7 @@ class FluidForcePlugin(PublishMixin, SeriesWriterMixin, BackendMixin,
             kerns.append(self.backend.pointwise.fluidforce(
                 tplargs=tplargs, dims=[len(eidxs)], u=u, gradu=gradu,
                 m0=ef['m0'], wnorms=ef['wnorms'], rfpts=ef['rfpts'],
-                mu=self._constants.get('mu'), pf=ef['pf']
+                pf=ef['pf'], defs=self.defs
             ))
 
         return kerns

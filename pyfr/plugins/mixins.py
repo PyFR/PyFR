@@ -6,7 +6,6 @@ import numpy as np
 from pyfr.mpiutil import get_comm_rank_root
 from pyfr.plugins.common import (init_csv, init_hdf5_series, region_data,
                                  surface_data)
-from pyfr.util import first
 
 
 class InSituMixin:
@@ -83,10 +82,10 @@ class SeriesWriterMixin:
 class BackendMixin:
     def _init_backend(self, intg):
         self.backend = intg.backend
+        self.defs = intg.system.defs
         self._ele_banks = intg.system.ele_banks
         self._grad_banks = intg.system.eles_vect_upts
         self._etype_map = {et: i for i, et in enumerate(intg.system.ele_types)}
-        self._eos_mod = first(intg.system.ele_map.values()).eos_kernel_module
 
     def _make_view(self, mat, eidxs, vshape):
         n = len(eidxs)

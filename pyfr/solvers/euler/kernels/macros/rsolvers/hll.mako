@@ -6,7 +6,6 @@
     fpdtype_t fl[${ndims}][${nvars}], fr[${ndims}][${nvars}];
     fpdtype_t vl[${ndims}], vr[${ndims}];
     fpdtype_t pl, pr;
-    fpdtype_t va[${ndims}];
     fpdtype_t nf_sub, nf_fl, nf_fr;
 
     ${pyfr.expand('inviscid_flux', 'ul', 'fl', 'pl', 'vl')};
@@ -16,27 +15,25 @@
     fpdtype_t nvl = ${pyfr.dot('n[{i}]', 'vl[{i}]', i=ndims)};
     fpdtype_t nvr = ${pyfr.dot('n[{i}]', 'vr[{i}]', i=ndims)};
 
-    fpdtype_t al = sqrt(${c['gamma']}*pl/ul[0]);
-    fpdtype_t ar = sqrt(${c['gamma']}*pr/ur[0]);
+    // Compute the left and right sound speeds
+    fpdtype_t al, ar, gl, gr;
+    ${pyfr.expand('state', 'ul', csnd='al', gruneisen='gl')};
+    ${pyfr.expand('state', 'ur', csnd='ar', gruneisen='gr')};
+
+    // Compute the weight of the left state in a Roe average
+    fpdtype_t wl = sqrt(ul[0]) / (sqrt(ul[0]) + sqrt(ur[0]));
 
     // Compute the Roe-averaged velocity
-    fpdtype_t nv = (sqrt(ul[0])*nvl + sqrt(ur[0])*nvr)
-                 / (sqrt(ul[0]) + sqrt(ur[0]));
+    fpdtype_t nv = wl*nvl + (1 - wl)*nvr;
 
-    // Compute the Roe-averaged enthalpy
-    fpdtype_t H = (sqrt(ul[0])*(pr + ur[${ndims + 1}])
-                 + sqrt(ur[0])*(pl + ul[${ndims + 1}]))
-                / (sqrt(ul[0])*ur[0] + sqrt(ur[0])*ul[0]);
+    // Compute the Roe-averaged squared sound speed
+    fpdtype_t aa = wl*al*al + (1 - wl)*ar*ar;
 
-    fpdtype_t inv_rar = 1 / (sqrt(ul[0]) + sqrt(ur[0]));
-% for i in range(ndims):
-    va[${i}] = (vl[${i}]*sqrt(ul[0]) + vr[${i}]*sqrt(ur[0])) * inv_rar;
-% endfor
-
-    fpdtype_t qq = ${pyfr.dot('va[{i}]', i=ndims)};
+    // Compute the squared jump in velocity
+    fpdtype_t dvv = ${pyfr.dot('vl[{i}] - vr[{i}]', i=ndims)};
 
     // Roe average speed of sound
-    fpdtype_t a = sqrt(${c['gamma'] - 1}*(H - 0.5*qq));
+    fpdtype_t a = sqrt(aa + 0.25*(gl + gr)*wl*(1 - wl)*dvv);
 
     // Estimate the left and right wave speed, sl and sr
     fpdtype_t sl = fmin(nv - a, nvl - al);

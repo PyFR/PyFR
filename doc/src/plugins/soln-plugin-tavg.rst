@@ -112,7 +112,7 @@ available:
   :math:`I_i = \langle p'u_i'\rangle` and magnitude, along with the
   acoustic energy density
   :math:`\langle p'^2\rangle/2\rho c^2 + \rho\langle|u'|^2\rangle/2`
-  formed from the mean density and sound speed.  These are the
+  formed from the mean density and bulk modulus.  These are the
   classic quiescent-medium expressions; in the presence of a strong
   mean flow they omit the mean-flow transport contributions.
 - ``heat-flux`` --- temperature statistics and turbulent heat fluxes
@@ -164,7 +164,7 @@ moments-3                10           9         15          14
 moments-4                13          12         19          18
 tke                       4           1          6           1
 tke-anisotropy            5           9          9          11
-acoustic                  9           4         12           5
+acoustic                 10           4         13           5
 heat-flux                 6           3          8           4
 favre                     5           4          7           6
 favre-2                   8           8         13          13
@@ -177,7 +177,7 @@ scales-exact             13          12         21          12
 vgt                       6           2         13           4
 wall                      6           7         11           8
 wall-heat                 8           8         14           9
-compressibility          18           8         25           8
+compressibility          19           8         26           8
 ================  =========  ==========  =========  ==========
 
 Individual quantity names may also be given directly, with all

@@ -60,9 +60,9 @@ class BaseElements:
         return {}
 
     @staticmethod
-    def con_is_admissible(cons, cfg):
+    def con_is_admissible(ndims, cfg):
         # Absent an equation of state every state is admissible
-        return np.ones(np.shape(cons[0]), dtype=bool)
+        return lambda cons: np.ones(np.shape(cons[0]), dtype=bool)
 
     def __new__(cls, shape, eles, cfg, curved):
         etype, btype = shape.name, shape.ubasis.type
@@ -166,7 +166,7 @@ class BaseElements:
         scal_upts = np.empty((self.nupts, self.nvars, self.neles))
 
         # Convert from primitive to conservative form
-        for i, v in enumerate(self.pri_to_con(ics, self.cfg)):
+        for i, v in enumerate(self.pri_to_con(self.ndims, self.cfg)(ics)):
             if m8 is not None:
                 v = m8 @ np.broadcast_to(v, (m8.shape[1], self.neles))
 

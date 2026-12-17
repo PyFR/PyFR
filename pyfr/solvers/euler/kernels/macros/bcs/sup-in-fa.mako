@@ -5,6 +5,6 @@
 % for i, v in enumerate('uvw'[:ndims]):
     ur[${i + 1}] = (${c['rho']})*(${c[v]});
 % endfor
-    ur[${nvars - 1}] = ${c['p']}/${c['gamma'] - 1} +
-                       0.5*(1.0/ur[0])*${pyfr.dot('ur[{i}]', i=(1, ndims + 1))};
+    ${pyfr.expand('rhoe_rp', c['rho'], c['p'], rhoe=f'ur[{nvars - 1}]')};
+    ur[${nvars - 1}] += 0.5*(1.0/ur[0])*${pyfr.dot('ur[{i}]', i=(1, ndims + 1))};
 </%pyfr:macro>

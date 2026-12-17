@@ -1,45 +1,32 @@
-import math
 import re
 
 import numpy as np
 
 from pyfr.cache import memoize
+from pyfr.fieldexprs import FieldExprs
 from pyfr.inifile import NoOptionError
 from pyfr.quadrules import get_quadrule
 from pyfr.regions import ConstructiveRegion
 from pyfr.util import first
 
 
-def compile_expr(expr, privars, ndims):
-    # Map primitive variables, gradients, and coordinates to C arrays
-    subs = {v: f'pri[{i}]' for i, v in enumerate(privars)}
-    for i, v in enumerate(privars):
-        for j, d in enumerate('xyz'[:ndims]):
-            subs[f'grad_{v}_{d}'] = f'grad_pri[{i}][{j}]'
-    for d, c in enumerate('xyz'[:ndims]):
-        subs[c] = f'ploc[{d}]'
-
-    subs['pi'] = str(math.pi)
-
-    p = '|'.join(re.escape(k) for k in subs)
-    return re.sub(rf'\b({p})\b', lambda m: subs[m[1]], expr)
-
-
 class BackendFieldReducer:
     def __init__(self, backend, cfg, cfgsect, intg, exprs, reduceop):
         self._backend = backend
+        self._defs = intg.system.defs
         self._cfg = cfg
         self._cfgsect = cfgsect
         self._reduceop = reduceop
         self._nexprs = len(exprs)
 
         efrst = first(intg.system.ele_map.values())
-        privars = efrst.privars
         self._nvars = efrst.nvars
         self._ndims = efrst.ndims
 
         # Compile expressions
-        cexprs = [compile_expr(e, privars, self._ndims) for e in exprs]
+        fexprs = FieldExprs(intg.system.elementscls, self._ndims, cfg)
+        exprs = [fexprs.lower(e) for e in exprs]
+        etplargs = fexprs.tplargs(exprs)
 
         # Detect if expressions use gradients or coordinates
         allexprs = ' '.join(exprs)
@@ -62,12 +49,10 @@ class BackendFieldReducer:
         self._grad_banks = intg.system.eles_vect_upts
 
         # Shared template arguments
-        self._tplargs = {
-            'ndims': self._ndims, 'nvars': self._nvars,
-            'nexprs': self._nexprs, 'exprs': cexprs,
+        self._tplargs = etplargs | {
+            'ndims': self._ndims, 'nvars': self._nvars, 'nexprs': self._nexprs,
             'reduceop': reduceop, 'c': cfg.items_as('constants', float),
-            'has_grads': self._has_grads, 'use_views': False,
-            'eos_mod': efrst.eos_kernel_module,
+            'has_grads': self._has_grads, 'use_views': False
         }
 
         # Per-element-type kernel data
@@ -216,7 +201,7 @@ class BackendFieldReducer:
 
             kerns.append(backend.pointwise.fieldeval(
                 tplargs=d['tplargs'], dims=[d['nqpts'], d['neles']],
-                **kwargs
+                defs=self._defs, **kwargs
             ))
 
         return kerns

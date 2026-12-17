@@ -66,8 +66,7 @@ class SamplerPlugin(SeriesWriterMixin, BackendMixin, BaseSolnPlugin):
             'ndims': self.ndims, 'nvars': self.nvars, 'nsvars': self.nsvars,
             'has_grads': self._sample_grads,
             'primitive': self.fmt == 'primitive',
-            'c': self.cfg.items_as('constants', float),
-            'eos_mod': self._eos_mod
+            'c': self.cfg.items_as('constants', float)
         }
 
         # Build per-element-type data structures
@@ -108,7 +107,7 @@ class SamplerPlugin(SeriesWriterMixin, BackendMixin, BaseSolnPlugin):
                                 (nupts, self.nvars))
 
             kerns.append(self.backend.pointwise.sample(
-                tplargs=tplargs, dims=[len(eidxs)],
+                tplargs=tplargs, dims=[len(eidxs)], defs=self.defs,
                 u=u, gradu=ed['gradu'], wts=ed['wts'], out=ed['out']
             ))
 

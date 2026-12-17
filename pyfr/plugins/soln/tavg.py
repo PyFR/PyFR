@@ -3,10 +3,10 @@ import re
 import numpy as np
 
 from pyfr.cache import memoize
+from pyfr.fieldexprs import FieldExprs
 from pyfr.inifile import Inifile
 from pyfr.mpiutil import get_comm_rank_root
 from pyfr.stats import tavg_exprs
-from pyfr.plugins.fieldeval import compile_expr
 from pyfr.plugins.mixins import BackendMixin, PostactionMixin, RegionMixin
 from pyfr.plugins.soln.base import BaseSolnPlugin
 from pyfr.util import first
@@ -118,20 +118,19 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
         backend.pointwise.register('pyfr.plugins.soln.kernels.tavg')
 
         # Compile expressions to C-style
-        cexprs = [compile_expr(e, self.privars, self.ndims)
-                  for e in self.aexprs]
+        fexprs = FieldExprs(self.elementscls, self.ndims, self.cfg)
+        etplargs = fexprs.tplargs(self.aexprs)
 
         # Determine accumulator dtype: use double if backend supports it
         self._use_kahan = use_kahan = not backend.has_double
         self._acc_dtype = backend.fpdtype if use_kahan else np.float64
 
         # Common template arguments for the kernel
-        tplargs_common = {
+        tplargs_common = etplargs | {
             'ndims': self.ndims, 'nvars': self.nvars,
-            'nexprs': len(self.aexprs), 'exprs': cexprs,
+            'nexprs': len(self.aexprs),
             'c': self.cfg.items_as('constants', float),
-            'has_grads': self._has_grads, 'use_kahan': use_kahan,
-            'eos_mod': self._eos_mod
+            'has_grads': self._has_grads, 'use_kahan': use_kahan
         }
 
         # Build per-element-type data structures
@@ -178,7 +177,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
             kerns.append(backend.pointwise.tavg(
                 tplargs=d['tplargs'], dims=[d['nupts'], d['neles']], u=u,
                 gradu=gradu, acc=d['acc'], acc_comp=d['acc_comp'],
-                prev=d['prev']
+                prev=d['prev'], defs=self.defs
             ))
 
         return kerns

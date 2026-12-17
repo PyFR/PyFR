@@ -4,6 +4,7 @@ from importlib.resources import files
 import re
 
 from pyfr.exprs import subst_expr_vars
+from pyfr.fieldexprs import FieldExprs
 from pyfr.util import expand_braces
 
 
@@ -247,8 +248,9 @@ class StatsTables:
         self.check_requires(seen, c)
 
         # Lower the expressions; constants may contain dashes
-        aux = elementscls.auxvars(self.ndims, cfg)
-        cpat = '|'.join(map(re.escape, c))
+        fexprs = FieldExprs(elementscls, self.ndims, cfg)
+        aux = fexprs.aux
+        cpat = '|'.join(map(re.escape, fexprs.consts))
         csub = lambda e: re.sub(rf'(?<![\w-])({cpat})(?![\w-])',
                                 lambda m: str(c[m[1]]), e)
         lower = lambda e: f'({csub(subst_expr_vars(e, aux))})'

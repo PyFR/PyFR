@@ -29,6 +29,14 @@ class BaseDataSource:
     def elementscls(self):
         return get_elementscls(self.cfg)
 
+    @cached_property
+    def con_to_pri(self):
+        return self.elementscls.con_to_pri(self.ndims, self.cfg)
+
+    @cached_property
+    def diff_con_to_pri(self):
+        return self.elementscls.diff_con_to_pri(self.ndims, self.cfg)
+
     def adapter(self, kind, names, samples, ploc, *args):
         pvars = {n: samples[:, i] for i, n in enumerate(names)}
         return self.adapters[kind](self, pvars, ploc, *args)
@@ -107,19 +115,19 @@ class SolnDataSource(BaseDataSource):
         nvars = len(ecls.convars(ndims, cfg))
 
         # Convert to primitive variables at the solution points
-        fields = ecls.con_to_pri(block[:nvars], cfg)
+        fields = self.con_to_pri(block[:nvars])
 
         # Solution gradients convert via the chain rule
         if 'grad' in groups:
             ng = nvars*(1 + ndims)
             dcon = block[nvars:ng].reshape(nvars, ndims, *block.shape[1:])
-            dpri = ecls.diff_con_to_pri(block[:nvars], dcon, cfg)
+            dpri = self.diff_con_to_pri(block[:nvars], dcon)
 
             fields += [f for gf in dpri for f in gf]
 
         # Residuals convert to primitive rates
         if 'resid' in groups:
-            fields += ecls.diff_con_to_pri(block[:nvars], block[-nvars:], cfg)
+            fields += self.diff_con_to_pri(block[:nvars], block[-nvars:])
 
         return np.array(fields).swapaxes(0, 1)
 

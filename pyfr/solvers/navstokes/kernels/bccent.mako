@@ -2,7 +2,7 @@
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
 
 <%include file='pyfr.solvers.navstokes.kernels.macros.bcs.${bctype}'/>
-<%include file='pyfr.solvers.euler.kernels.macros.eos'/>
+<%include file='pyfr.solvers.euler.kernels.macros.entropy'/>
 
 <%pyfr:kernel name='bccent' ndim='1'
               ul='in view fpdtype_t[${str(nvars)}]'

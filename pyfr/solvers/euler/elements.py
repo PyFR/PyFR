@@ -1,13 +1,12 @@
 import numpy as np
 
-from pyfr.exprs import resolve_aux
+from pyfr.exprs import Tangent, syms, tangent
 from pyfr.solvers.base.elements import ExportableField
 from pyfr.solvers.baseadvec import BaseAdvectionElements
+from pyfr.solvers.euler.eos import IdealGas
 
 
 class BaseFluidElements:
-    eos_kernel_module = 'pyfr.solvers.euler.kernels.macros.eos'
-
     @staticmethod
     def privars(ndims, cfg):
         if ndims == 2:
@@ -39,22 +38,7 @@ class BaseFluidElements:
 
     @staticmethod
     def auxvars(ndims, cfg):
-        c = cfg.items_as('constants', float)
-        g = c['gamma']
-
-        vm2 = 'u*u + v*v' if ndims == 2 else 'u*u + v*v + w*w'
-        aux = {
-            'cpT': f'{g}*p/({g - 1}*rho)',
-            'mach': f'sqrt(({vm2})*rho/({g}*p))',
-            'p0': f'p*pow(1.0 + {0.5*(g - 1)}*mach*mach, {g / (g - 1)})',
-            'cpT0': f'cpT*(1.0 + {0.5*(g - 1)}*mach*mach)'
-        }
-
-        # Gradients of cp*T via the equation of state
-        k = g / (g - 1)
-        for x in 'xyz'[:ndims]:
-            aux[f'grad_cpT_{x}'] = (f'{k}*(grad_p_{x}*rho - '
-                                    f'p*grad_rho_{x})/(rho*rho)')
+        c, aux = cfg.items_as('constants', float), {}
 
         # Temperatures are normalised by the wall state cp*Tw
         if 'cpTw' in c:
@@ -64,62 +48,85 @@ class BaseFluidElements:
             for x in 'xyz'[:ndims]:
                 aux[f'grad_T_{x}'] = f'grad_cpT_{x}/{c['cpTw']}'
 
-        return resolve_aux(aux)
+        return aux
 
     @staticmethod
-    def pri_to_con(pris, cfg):
-        rho, p = pris[0], pris[-1]
-
-        # Multiply velocity components by rho
-        rhovs = [rho*c for c in pris[1:-1]]
-
-        # Compute the energy
-        gamma = cfg.getfloat('constants', 'gamma')
-        E = p/(gamma - 1) + 0.5*rho*sum(c*c for c in pris[1:-1])
-
-        return [rho, *rhovs, E]
+    def eos(cfg, externs={}):
+        return IdealGas(cfg.items_as('constants', float) | externs)
 
     @staticmethod
-    def con_to_pri(cons, cfg):
-        rho, E = cons[0], cons[-1]
+    def externs(cfg):
+        c = cfg.items_as('constants', float)
 
-        # Divide momentum components by rho
-        vs = [rhov/rho for rhov in cons[1:-1]]
+        # Pass the constants the equation of state asks for as arguments
+        return {k: c[k] for k in IdealGas.externs}
 
-        # Compute the pressure
-        gamma = cfg.getfloat('constants', 'gamma')
-        p = (gamma - 1)*(E - 0.5*rho*sum(v**2 for v in vs))
+    @classmethod
+    def pri_to_con(cls, ndims, cfg):
+        return cls.eos(cfg).pri_to_con
 
-        return [rho, *vs, p]
+    @classmethod
+    def con_to_pri(cls, ndims, cfg):
+        return cls.eos(cfg).con_to_pri
 
-    @staticmethod
-    def diff_con_to_pri(cons, diff_cons, cfg):
-        rho, *rhouvw = cons[:-1]
-        diff_rho, *diff_rhouvw, diff_E = diff_cons
+    @classmethod
+    def diff_con_to_pri(cls, ndims, cfg):
+        nvars = len(cls.convars(ndims, cfg))
 
-        # Divide momentum components by ρ
-        uvw = [rhov / rho for rhov in rhouvw]
+        return Tangent(cls.eos(cfg).con_to_pri, nvars)
 
-        # Velocity gradients: ∂u⃗ = 1/ρ·[∂(ρu⃗) - u⃗·∂ρ]
-        diff_uvw = [(diff_rhov - v*diff_rho) / rho
-                    for diff_rhov, v in zip(diff_rhouvw, uvw)]
+    @classmethod
+    def con_is_admissible(cls, ndims, cfg):
+        return cls.eos(cfg).con_is_admissible
 
-        # Pressure gradient: ∂p = (γ - 1)·[∂E - 1/2*(u⃗·∂(ρu⃗) + ρu⃗·∂u⃗)]
-        gamma = cfg.getfloat('constants', 'gamma')
-        diff_p = diff_E - 0.5*(sum(u*dru for u, dru in zip(uvw, diff_rhouvw)) +
-                               sum(ru*du for ru, du in zip(rhouvw, diff_uvw)))
-        diff_p *= gamma - 1
+    @classmethod
+    def state(cls, cfg, externs={}):
+        eos = cls.eos(cfg, externs)
 
-        return [diff_rho, *diff_uvw, diff_p]
+        return {
+            'csnd': eos.sound_speed, 'bulk': eos.bulk_modulus,
+            'gruneisen': eos.gruneisen, 'cpT': eos.cpT, 'mach': eos.mach,
+            'p0': eos.p0, 'cpT0': eos.cpT0
+        }
 
-    @staticmethod
-    def con_is_admissible(cons, cfg):
-        rho, E = cons[0], cons[-1]
+    @classmethod
+    def macros(cls, ndims, cfg):
+        privars, nvars = cls.privars(ndims, cfg), len(cls.convars(ndims, cfg))
+        cons, grad_cons = syms('cons', nvars), syms('grad_cons', ndims, nvars)
 
-        # Given a positive density p > 0 reduces to 2*rho*E > |rho*u|^2
-        msq = sum(rhov*rhov for rhov in cons[1:-1])
+        # Refer to the constants which kernels take as arguments by name
+        externs = {k: syms(k) for k in cls.externs(cfg)}
+        eos, fns = cls.eos(cfg, externs), cls.state(cfg, externs)
 
-        return (rho > 0) & (2*rho*E > msq)
+        def state(cons):
+            pris = eos.con_to_pri(cons)
+            derived = {k: fn(pris) for k, fn in fns.items()}
+
+            return {'pri': pris} | dict(zip(privars, pris)) | derived
+
+        # Differentiate along each direction in turn
+        dirs = [tangent(state, cons, g) for g in grad_cons]
+        grads = {k: np.array([d[k] for d in dirs]).T for k in dirs[0]}
+
+        # Obtain the internal energy from the density and pressure
+        rhoe = eos.rhoe_rp(syms('rho'), syms('p'))
+
+        # Obtain the entropy and the quantities which must remain positive
+        pris = eos.con_to_pri(cons)
+        d, pth = eos.positives(pris)
+        bounds = {'d': d, 'pth': pth, 's': eos.entropy(pris)}
+
+        # Obtain the second of them from the density and entropy
+        rho, s = syms('rho'), syms('s')
+        pth_rs = eos.positives([rho, eos.pressure_rs(rho, s)])[1]
+
+        return {
+            'state': ('cons', state(cons)),
+            'grad_state': ('cons, grad_cons', grads),
+            'rhoe_rp': ('rho, p', {'rhoe': rhoe}),
+            'entropy': ('cons', bounds),
+            'pth_rs': ('rho, s', {'pth': pth_rs})
+        }
 
     @staticmethod
     def stats_tables(cfg):
@@ -179,7 +186,7 @@ class BaseFluidElements:
             wkerns.append(self._be.kernel(
                 'wavespeed', tplargs=tplargs | {'ktype': rgn},
                 dims=[self.nupts, r[rgn]], u=s(self.scal_upts[uin], rgn),
-                wspd=s(self._wspd, rgn), **kw
+                wspd=s(self._wspd, rgn), defs=self.defs, **kw
             ))
 
         if len(wkerns) > 1:
@@ -237,7 +244,7 @@ class EulerElements(BaseFluidElements, BaseAdvectionElements):
             return self._make_sliced_kernel(
                 self._be.kernel(
                     'tflux', tplargs=tplargs | sc.tplargs | {'ktype': fkt},
-                    dims=[npts, n], u=s(u, rgn), **kw,
+                    dims=[npts, n], u=s(u, rgn), defs=self.defs, **kw,
                     **sc.flux_args(self, rgn, pts)
                 )
                 for n, rgn, fkt, kw in disf

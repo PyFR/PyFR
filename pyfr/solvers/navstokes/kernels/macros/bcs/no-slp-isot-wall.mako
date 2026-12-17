@@ -7,8 +7,8 @@
 % for i, v in enumerate('uvw'[:ndims]):
     ur[${i + 1}] = ${c[v]}*ul[0];
 % endfor
-    ur[${nvars - 1}] = ${c['cpTw']/c['gamma']}*ur[0]
-                     + 0.5*(1.0/ur[0])*${pyfr.dot('ur[{i}]', i=(1, ndims + 1))};
+    ${pyfr.expand('rhoe_rT', 'ur[0]', c['cpTw'], rhoe=f'ur[{nvars - 1}]')};
+    ur[${nvars - 1}] += 0.5*(1.0/ur[0])*${pyfr.dot('ur[{i}]', i=(1, ndims + 1))};
 </%pyfr:macro>
 
 <%pyfr:alias name='bc_ldg_grad_state' func='bc_common_grad_wall'/>

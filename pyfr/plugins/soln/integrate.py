@@ -17,13 +17,11 @@ class IntegratePlugin(PublishMixin, SeriesWriterMixin, BackendMixin,
         comm, rank, root = get_comm_rank_root()
 
         # Expressions to integrate
-        c = self.cfg.items_as('constants', float)
         self._inames = self.cfg.items(cfgsect, prefix='int-')
         if not self._inames:
             raise ValueError(f'No int- expressions given in {cfgsect}')
 
-        self.exprs = [self.cfg.getexpr(cfgsect, k, subs=c)
-                      for k in self._inames]
+        self.exprs = [self.cfg.get(cfgsect, k) for k in self._inames]
 
         # Add optional integral L-p degree
         if self.cfg.get(cfgsect, 'norm', 'none').lower() != 'none':

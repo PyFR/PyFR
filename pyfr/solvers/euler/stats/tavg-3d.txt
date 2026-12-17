@@ -14,9 +14,12 @@ set mean
 derived cp requires rho-inf u-inf p-inf
     (p - p-inf)/(0.5*rho-inf*u-inf*u-inf)
 
+# Mean bulk modulus
+field bulk = bulk
+
 # Local Mach number of the mean field
 derived mach
-    sqrt((u*u + v*v + w*w)*rho/(gamma*p))
+    sqrt((u*u + v*v + w*w)*rho/bulk)
 
 # Isentropic Mach number from the mean surface pressure
 derived isen-mach requires p-total
@@ -198,9 +201,9 @@ derived iac-z
 derived iac
     sqrt(iac-x*iac-x + iac-y*iac-y + iac-z*iac-z)
 
-# Acoustic energy density; c² = γp/ρ
+# Acoustic energy density; c² = bulk/ρ
 derived eac
-    (max(pp - p*p, 0))/(2*gamma*p) + 0.5*rho*(max(uu - u*u, 0) +
+    (max(pp - p*p, 0))/(2*bulk) + 0.5*rho*(max(uu - u*u, 0) +
     max(vv - v*v, 0) + max(ww - w*w, 0))
 
 set acoustic

@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 from argparse import ArgumentParser
 import csv
-from functools import partial
 import io
 from pathlib import Path
 import re
@@ -591,7 +590,7 @@ def process_resample(args):
 
     # Obtain the target system for admissibility testing
     elementscls = get_elementscls(tcfg)
-    is_admissible = partial(elementscls.con_is_admissible, cfg=tcfg)
+    is_admissible = elementscls.con_is_admissible(smesh.ndims, tcfg)
 
     # Get the interpolator, auto-configuring from source order
     order = ssoln.config.getint('solver', 'order')

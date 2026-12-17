@@ -30,7 +30,7 @@
 </%pyfr:macro>
 
 <%pyfr:macro name='primitives' params='s, p, v, c'>
-    fpdtype_t invrho = 1/s[0], E = s[${nvars - 1}];
+    fpdtype_t invrho = 1/s[0];
 
     // Compute the velocities
 % for i in range(ndims):
@@ -38,7 +38,7 @@
 % endfor
 
     // Compute the pressure
-    p = ${gamma - 1}*(E - 0.5*invrho*${pyfr.dot('s[{i}]', i=(1, ndims + 1))});
+    ${pyfr.expand('state', 's', p='p')};
 
     // Compute the local sound speed
     c = sqrt(${gamma}*p*invrho);

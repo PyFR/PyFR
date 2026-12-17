@@ -7,8 +7,8 @@ import numpy as np
 
 from pyfr.ctypesutil import LibWrapper
 from pyfr.exprs import ExprEvaluator
+from pyfr.fieldexprs import FieldExprs
 from pyfr.fields import CleanToGrid
-from pyfr.inifile import process_expr
 from pyfr.mpiutil import get_comm_rank_root
 from pyfr.plugins.common import region_data
 from pyfr.plugins.postproc import FaceInfo, get_source
@@ -600,7 +600,8 @@ class AscentRenderer:
         self._source_fields[sname].add(field)
 
     def _init_fields(self):
-        cons = self.scfg.items_as('constants', float)
+        ecls = self.adapter.source.elementscls
+        fexprs = FieldExprs(ecls, self.mesh.ndims, self.scfg)
 
         for k in self.acfg.items(self.cfgsect, prefix='field-'):
             field = k.removeprefix('field-')
@@ -610,8 +611,12 @@ class AscentRenderer:
                 self._register_user_field(sname, field)
 
             raw = self.acfg.get(self.cfgsect, k)
-            comps = [process_expr(c, cons) for c in split_components(raw)]
+            comps = [fexprs.lower(c) for c in split_components(raw)]
             self._exprs.append((field, comps, ExprEvaluator(comps)))
+
+        # Supply the state quantities which the expressions depend on
+        names = {v for _, _, ev in self._exprs for v in ev.vars}
+        self._state = fexprs.state_fields(names)
 
     def _init_postproc(self):
         # Parse postproc-{name} = <sources>; one plugin list per source
@@ -754,7 +759,7 @@ class AscentRenderer:
                 data = pipe(*args)
 
                 # Prepare the substitutions dictionary
-                subs = data.pvars | {'t': tcurr}
+                subs = self._state(data) | data.pvars | {'t': tcurr}
 
                 # Field expressions
                 shape = data.ploc.shape[:-1]

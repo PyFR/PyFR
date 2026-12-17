@@ -174,13 +174,14 @@ class ArtificialViscosity(BaseShockCapturing):
             u = eles.scal_upts[uin]
             fill = be.kernel(
                 'shockvars', tplargs=tplargs_sensor, dims=[nupts, neles],
-                u=u, s=s_upts
+                u=u, s=s_upts, defs=eles.defs
             )
             transform = be.kernel('mul', invvdm_mat, s_upts, out=s_modes)
             sense = be.kernel(
                 'shocksensor', tplargs=tplargs_sensor, dims=[neles],
                 sm=s_modes, u=u, mean_wts=eles.mean_wts, gop=gop_mat,
-                hjinv=hjinv_mat, h=h_mat, artvisc_vtx=vtx_view
+                hjinv=hjinv_mat, h=h_mat, artvisc_vtx=vtx_view,
+                defs=eles.defs
             )
 
             return be.ordered_meta_kernel([fill, transform, sense])

@@ -4,6 +4,7 @@ from pyfr.exprs import ExprEvaluator
 from pyfr.solvers.baseadvecdiff import (BaseAdvectionDiffusionBCInters,
                                         BaseAdvectionDiffusionIntInters,
                                         BaseAdvectionDiffusionMPIInters)
+from pyfr.solvers.euler.elements import BaseFluidElements
 from pyfr.solvers.euler.inters import MassFlowBCMixin, PressureBCMixin
 
 
@@ -12,16 +13,11 @@ class TplargsMixin:
         super().__init__(*args, **kwargs)
 
         rsolver = self.cfg.get('solver-interfaces', 'riemann-solver')
-        visc_corr = self.cfg.get('solver', 'viscosity-correction', 'none')
         self.p_min = self.cfg.getfloat('solver-interfaces', 'p-min',
                                        5*self._be.fpdtype_eps)
 
         self._tplargs = dict(ndims=self.ndims, nvars=self.nvars,
-                             rsolver=rsolver, visc_corr=visc_corr,
-                             c=self.c, p_min=self.p_min)
-
-        # Pass the viscosity as a kernel argument
-        self.defs.extern('mu', 'scalar fpdtype_t', value=self.c['mu'])
+                             rsolver=rsolver, c=self.c, p_min=self.p_min)
 
 
 class NavierStokesIntInters(TplargsMixin,
@@ -154,7 +150,7 @@ class NavierStokesNoSlpIsotWallBCInters(NavierStokesNoSlpWallBCInters):
         exprs += [cfg.getexpr(cfgsect, v, '0') for v in vels]
         cpTw, *vvals = ExprEvaluator(exprs)(consts)
 
-        c = {'gamma': consts['gamma'], 'cpTw': cpTw}
+        c = {'eos': BaseFluidElements.eos(cfg), 'cpTw': cpTw}
 
         return c | dict(zip(vels, vvals))
 
@@ -162,7 +158,7 @@ class NavierStokesNoSlpIsotWallBCInters(NavierStokesNoSlpWallBCInters):
     def common_pri_state(pl, nl, c):
         rho = pl[0]
         uw = [np.full_like(rho, c[v]) for v in 'uvw'[:len(pl) - 2]]
-        p = (c['gamma'] - 1)/c['gamma']*c['cpTw']*rho
+        p = c['eos'].pressure_rT(rho, c['cpTw'])
 
         return [rho, *uw, p]
 

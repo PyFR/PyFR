@@ -2,6 +2,7 @@ from collections import namedtuple
 import re
 
 from pyfr.exprs import subst_expr_vars
+from pyfr.fieldexprs import FieldExprs
 from pyfr.inifile import process_expr
 from pyfr.stats.provider import StatsTables
 
@@ -37,13 +38,12 @@ def _merge_exprs(exprs, new, proc, what):
 
 def expand_exprs(cfg, ndims, elementscls, spec, avgs, funs):
     c = cfg.items_as('constants', float)
-    aux = elementscls.auxvars(ndims, cfg)
+    fexprs = FieldExprs(elementscls, ndims, cfg)
     tabs = StatsTables(elementscls.stats_tables(cfg), ndims, 'tavg')
     groups, alg = tabs.expand(cfg, spec)
 
     # Merge the package fields with the user expressions
-    proc = lambda e: process_expr(e, c | aux)
-    avgs, aliases = _merge_exprs(avgs, groups['field'], proc, 'avg')
+    avgs, aliases = _merge_exprs(avgs, groups['field'], fexprs.lower, 'avg')
 
     # Constants for derived quantities; field names take precedence
     # and porder stays symbolic so expressions are order-independent
@@ -75,10 +75,10 @@ def expand_exprs(cfg, ndims, elementscls, spec, avgs, funs):
 
 def tavg_exprs(cfg, cfgsect, ndims, elementscls):
     c = cfg.items_as('constants', float)
-    aux = elementscls.auxvars(ndims, cfg)
+    fexprs = FieldExprs(elementscls, ndims, cfg)
 
     # Field expressions followed by user functional expressions
-    avgs = {k.removeprefix('avg-'): cfg.getexpr(cfgsect, k, subs=c | aux)
+    avgs = {k.removeprefix('avg-'): fexprs.lower(cfg.get(cfgsect, k))
             for k in cfg.items(cfgsect, prefix='avg-')}
     funs = {k.removeprefix('fun-avg-'): cfg.getexpr(cfgsect, k, subs=c)
             for k in cfg.items(cfgsect, prefix='fun-avg-')}

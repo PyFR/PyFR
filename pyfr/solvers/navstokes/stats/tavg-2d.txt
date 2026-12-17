@@ -318,8 +318,8 @@ field mgux = mu*grad_u_x
 field mguy = mu*grad_u_y
 field mgvx = mu*grad_v_x
 field mgvy = mu*grad_v_y
-field mqx = (mu/Pr)*grad_cpT_x
-field mqy = (mu/Pr)*grad_cpT_y
+field mqx = kappa*grad_cpT_x
+field mqy = kappa*grad_cpT_y
 # Mean wall quantities; boundary exports only
 
 # Mean viscous traction component
@@ -377,7 +377,7 @@ derived press-dilatation
 
 # Turbulent Mach number
 derived mach-t
-    sqrt(2*tke*rho/(gamma*p))
+    sqrt(2*tke*rho/bulk)
 
 derived rhorms = sqrt(max(rr - rho*rho, 0))
 

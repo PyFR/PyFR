@@ -1,6 +1,5 @@
 <%inherit file='base'/>
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
-<%include file='${eos_mod}'/>
 
 typedef ${'fpdtype_t' if use_kahan else 'double'} acctype_t;
 
@@ -12,10 +11,16 @@ typedef ${'fpdtype_t' if use_kahan else 'double'} acctype_t;
               prev='inout fpdtype_t[${str(nexprs)}]'
               wdt='scalar fpdtype_t'>
     fpdtype_t pri[${nvars}];
-    ${pyfr.expand('con_to_pri', 'u', 'pri')};
+% if svars:
+    fpdtype_t state[${len(svars)}];
+% endif
+    ${pyfr.expand('state', 'u', pri='pri', **svars)};
 % if has_grads:
     fpdtype_t grad_pri[${nvars}][${ndims}];
-    ${pyfr.expand('grad_con_to_pri', 'u', 'gradu', 'grad_pri')};
+% if gvars:
+    fpdtype_t grad_state[${len(gvars)}][${ndims}];
+% endif
+    ${pyfr.expand('grad_state', 'u', 'gradu', pri='grad_pri', **gvars)};
 % endif
 % for i, expr in enumerate(exprs):
     {

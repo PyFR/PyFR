@@ -1,6 +1,6 @@
 <%inherit file='base'/>
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
-<%include file='pyfr.solvers.euler.kernels.macros.eos'/>
+<%include file='pyfr.solvers.euler.kernels.macros.entropy'/>
 
 <%
     # Bounds which the limiter restores in turn
@@ -86,10 +86,10 @@
     }
 
     // Compute the margin to the bounds, positive when the state meets them
-    fpdtype_t p;
-    fpdtype_t dg = fmax(entmin, 0.0)*fabs(ui[0])**${c['gamma']};
-    ${pyfr.expand('compute_pressure', 'ui', 'p')};
-    h = (ui[0] > dlim) ? p - plim - dg : -fabs(p) - plim - dg;
+    fpdtype_t d, p, dg;
+    ${pyfr.expand('entropy', 'ui', d='d', pth='p')};
+    ${pyfr.expand('pth_rs', 'fabs(ui[0])', 'fmax(entmin, 0.0)', pth='dg')};
+    h = (d > dlim) ? p - plim - dg : -fabs(p) - plim - dg;
 </%pyfr:macro>
 
 <%pyfr:kernel name='entropyfilter' ndim='1'

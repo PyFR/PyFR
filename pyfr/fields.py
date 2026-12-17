@@ -441,8 +441,9 @@ class FieldRecovery:
 
             # Evaluate the boundary common state in primitive variables
             if elementscls:
-                plv = elementscls.con_to_pri(ulv, self.cfg)
-                urv = elementscls.pri_to_con(state(plv, nl), self.cfg)
+                con_to_pri = elementscls.con_to_pri(self.ndims, self.cfg)
+                pri_to_con = elementscls.pri_to_con(self.ndims, self.cfg)
+                urv = pri_to_con(state(con_to_pri(ulv), nl))
             else:
                 urv = state(ulv, nl)
 

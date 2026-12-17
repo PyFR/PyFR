@@ -1,6 +1,5 @@
 <%inherit file='base'/>
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
-<%include file='pyfr.solvers.euler.kernels.macros.eos'/>
 
 <%
 rho_wt, rho_se_off, ducros_reg = 0.5, 0.5, 0.05
@@ -52,9 +51,9 @@ curl = [(a, m) for a in range(ndims) for m in range(a)]
         }
 
         // Compute the sound speed and squared momentum of the mean state
-        fpdtype_t pbar, invrhobar = 1.0/fmax(ub[0], 1e-10);
-        ${pyfr.expand('compute_pressure', 'ub', 'pbar')};
-        fpdtype_t csnd = sqrt(${c['gamma']}*fmax(pbar, 1e-10)*invrhobar);
+        fpdtype_t kbar, invrhobar = 1.0/fmax(ub[0], 1e-10);
+        ${pyfr.expand('state', 'ub', bulk='kbar')};
+        fpdtype_t csnd = sqrt(fmax(kbar, 1e-10)*invrhobar);
         fpdtype_t msq = ${pyfr.dot('ub[{k}]', k=(1, ndims + 1))};
 
         // Compute the mean gradient of the velocity scaled by the element length

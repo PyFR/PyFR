@@ -1,6 +1,5 @@
 <%inherit file='base'/>
 <%namespace module='pyfr.backends.base.makoutil' name='pyfr'/>
-<%include file='${eos_mod}'/>
 
 <%pyfr:kernel name='sample' ndim='1'
               u='in view fpdtype_t[${str(nupts)}][${str(nvars)}]'
@@ -36,13 +35,13 @@
 % if primitive:
     // Convert to primitive variables
     fpdtype_t pri[${nvars}];
-    ${pyfr.expand('con_to_pri', 'upt', 'pri')};
+    ${pyfr.expand('state', 'upt', pri='pri')};
 % for v in range(nvars):
     out[${v}] = pri[${v}];
 % endfor
 % if has_grads:
     fpdtype_t grad_pri[${nvars}][${ndims}];
-    ${pyfr.expand('grad_con_to_pri', 'upt', 'gradupt', 'grad_pri')};
+    ${pyfr.expand('grad_state', 'upt', 'gradupt', pri='grad_pri')};
 % for v in range(nvars):
 % for d in range(ndims):
     out[${nvars + v*ndims + d}] = grad_pri[${v}][${d}];

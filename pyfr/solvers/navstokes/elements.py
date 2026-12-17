@@ -1,6 +1,7 @@
-from pyfr.exprs import resolve_aux
+from pyfr.exprs import syms, tangent
 from pyfr.solvers.baseadvecdiff import BaseAdvectionDiffusionElements
 from pyfr.solvers.euler.elements import BaseFluidElements
+from pyfr.solvers.navstokes.transport import Transport
 
 
 class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
@@ -13,18 +14,43 @@ class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
 
     @classmethod
     def auxvars(cls, ndims, cfg):
-        aux = super().auxvars(ndims, cfg)
+        return super().auxvars(ndims, cfg) | {'nu': 'mu/rho'}
+
+    @classmethod
+    def externs(cls, cfg):
         c = cfg.items_as('constants', float)
 
-        if cfg.get('solver', 'viscosity-correction', 'none') == 'sutherland':
-            m, tr, ts = c['mu'], c['cpTref'], c['cpTs']
-            aux['mu'] = f'{m*(tr + ts)}*pow(cpT/{tr}, 1.5)/(cpT + {ts})'
-        else:
-            aux['mu'] = str(c['mu'])
+        # Pass the constants the transport properties ask for as arguments
+        return super().externs(cfg) | {k: c[k] for k in Transport.externs}
 
-        aux['nu'] = 'mu/rho'
+    @classmethod
+    def state(cls, cfg, externs={}):
+        trans = Transport(cfg, cls.eos(cfg, externs), externs)
+        props = {'mu': trans.viscosity, 'kappa': trans.conductivity}
 
-        return resolve_aux(aux)
+        return super().state(cfg, externs) | props
+
+    @classmethod
+    def macros(cls, ndims, cfg):
+        eos = cls.eos(cfg, {k: syms(k) for k in cls.externs(cfg)})
+        state, dstate = [syms('rho'), syms('e')], [syms('drho'), syms('de')]
+
+        # Differentiate cp*T given the density and internal energy
+        dcpT = tangent(lambda s: eos.cpT_re(*s), state, dstate)
+
+        # Obtain the internal energy from the density and cp*T
+        rho, cpT = syms('rho'), syms('cpT')
+        rhoe = eos.rhoe_rp(rho, eos.pressure_rT(rho, cpT))
+
+        # Differentiate the internal energy along the density at a fixed cp*T
+        rhoe_rT = lambda s: eos.rhoe_rp(s[0], eos.pressure_rT(*s))
+        drhoe = tangent(rhoe_rT, [state[0], eos.cpT_re(*state)], [1.0, 0.0])
+
+        return super().macros(ndims, cfg) | {
+            'diff_cpT': ('rho, e, drho, de', {'cpT': dcpT}),
+            'rhoe_rT': ('rho, cpT', {'rhoe': rhoe}),
+            'drhoe_drho': ('rho, e', {'drhoe': drhoe})
+        }
 
     def set_backend(self, *args, **kwargs):
         super().set_backend(*args, **kwargs)
@@ -37,24 +63,14 @@ class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
         kprefix = 'pyfr.solvers.navstokes.kernels'
         self._be.pointwise.register(f'{kprefix}.tflux')
 
-        # Handle Sutherland's law
-        visc_corr = self.cfg.get('solver', 'viscosity-correction', 'none')
-        if visc_corr not in {'sutherland', 'none'}:
-            raise ValueError('Invalid viscosity-correction option')
-
         # Template parameters for the flux kernels
         tplargs = {
             'ndims': self.ndims,
             'nvars': self.nvars,
             'nverts': len(self.shape.linspts),
             'c': self.cfg.items_as('constants', float),
-            'jac_exprs': self.shape.jac_exprs,
-            'visc_corr': visc_corr
+            'jac_exprs': self.shape.jac_exprs
         }
-
-        # Pass the viscosity as a kernel argument
-        defs = self.defs.copy()
-        defs.extern('mu', 'scalar fpdtype_t', value=tplargs['c']['mu'])
 
         # Helpers
         r, s = self.mesh_regions, self._slice_mat
@@ -100,7 +116,7 @@ class NavierStokesElements(BaseFluidElements, BaseAdvectionDiffusionElements):
             return self._make_sliced_kernel(
                 self._be.kernel(
                     'tflux', tplargs=tplargs | sc.tplargs | {'ktype': kt},
-                    dims=[npts, n], u=s(u, rgn), defs=defs, **kw,
+                    dims=[npts, n], u=s(u, rgn), defs=self.defs, **kw,
                     **sc.flux_args(self, rgn, pts)
                 )
                 for kt, n, rgn, kw in disf

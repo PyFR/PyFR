@@ -33,7 +33,7 @@ class EulerIntInters(TplargsMixin, BaseAdvectionIntInters):
             return self._be.kernel(
                 'intcflux', tplargs=self._tplargs | sc.tplargs,
                 dims=[self.ninterfpts], ul=self.scal_lhs, ur=self.scal_rhs,
-                nl=self._pnorm_lhs, rmat=self._rotmat,
+                nl=self._pnorm_lhs, rmat=self._rotmat, defs=self.defs,
                 **sc.comm_flux_args(self)
             )
 
@@ -51,7 +51,7 @@ class EulerMPIInters(TplargsMixin, BaseAdvectionMPIInters):
             return self._be.kernel(
                 'mpicflux', tplargs=self._tplargs | sc.tplargs,
                 dims=[self.ninterfpts], ul=self.scal_lhs, ur=self.scal_rhs,
-                nl=self._pnorm_lhs, **sc.comm_flux_args(self)
+                nl=self._pnorm_lhs, defs=self.defs, **sc.comm_flux_args(self)
             )
 
         self.kernels['comm_flux'] = comm_flux
@@ -126,7 +126,7 @@ class ControlledBCMixin:
 
         self.c |= self._exp_opts(['rho', 'u', 'v', 'w'][:self.ndims + 1])
 
-        self.con_to_pri = first(elemap.values()).con_to_pri
+        self._eos = first(elemap.values()).eos(cfg)
 
         self.tstart = cfg.getfloat(cfgsect, 'tstart', 0.0)
         self.nsteps = cfg.getint(cfgsect, 'nsteps', 100)
@@ -312,7 +312,7 @@ class PressureBCMixin(ControlledBCMixin):
         p_num = 0.0
 
         for (u, *_), qnmag in zip(self._interp_face(solns), self._qwts_nmag):
-            p = self.con_to_pri(u, self.cfg)[-1]
+            p = self._eos.pressure(u)
             p_num += np.einsum('ij,ij', p, qnmag)
 
         p_num = scal_coll(self.bccomm.Allreduce, p_num, op=mpi.SUM)

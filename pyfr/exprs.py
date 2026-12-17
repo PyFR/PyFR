@@ -297,12 +297,3 @@ def subst_expr_vars(expr, subs):
 
     p = '|'.join(re.escape(k) for k in subs)
     return re.sub(rf'\b({p})\b', lambda m: f'({subs[m[1]]})', expr)
-
-
-def resolve_aux(aux):
-    # Expand references to earlier definitions so each is self-contained
-    res = {}
-    for k, v in aux.items():
-        res[k] = subst_expr_vars(v, res)
-
-    return res

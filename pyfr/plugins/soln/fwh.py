@@ -79,7 +79,9 @@ class FWHPlugin(SurfaceRegionMixin, BaseSolnPlugin):
         super().__init__(intg, cfgsect, suffix)
         comm, rank, root = get_comm_rank_root()
 
-        self.elementscls = intg.system.elementscls
+        ecls = self.elementscls = intg.system.elementscls
+        self._con_to_pri = ecls.con_to_pri(self.ndims, self.cfg)
+        self._diff_con_to_pri = ecls.diff_con_to_pri(self.ndims, self.cfg)
 
         self.dt = self.cfg.getfloat(cfgsect, 'dt')
         obsv_pts = np.atleast_2d(self.cfg.getliteral(cfgsect, 'observer-pts'))
@@ -95,8 +97,9 @@ class FWHPlugin(SurfaceRegionMixin, BaseSolnPlugin):
         qinf = dict(zip(privars, ExprEvaluator(exprs)(self.consts)))
         self.uinf = np.array([[qinf[k]] for k in 'uvw'[:self.ndims]])
 
-        gamma = self.consts['gamma']
-        qinf['c'] = (gamma * qinf['p'] / qinf['rho'])**0.5
+        # Take the far field speed of sound from the equation of state
+        csnd = self.elementscls.state(self.cfg)['csnd']
+        qinf['c'] = csnd([qinf[k] for k in privars])
 
         qinf['M'] = np.array([qinf[k] / qinf['c'] for k in 'uvw'[:self.ndims]])
 
@@ -241,11 +244,11 @@ class FWHPlugin(SurfaceRegionMixin, BaseSolnPlugin):
             s = param.m0 @ soln.transpose(1, 0, 2)
             s_t = param.m0 @ soln_t.transpose(1, 0, 2)
 
-            pris = self.elementscls.con_to_pri(s, self.cfg)
+            pris = self._con_to_pri(s)
             pris = np.reshape(pris, (self.nvars, -1))
 
             # Time derivatives
-            pris_t = self.elementscls.diff_con_to_pri(s, s_t, self.cfg)
+            pris_t = self._diff_con_to_pri(s, s_t)
             pris_t = np.reshape(pris_t, (self.nvars, -1))
 
             p = pris[self._pidx] - p_inf

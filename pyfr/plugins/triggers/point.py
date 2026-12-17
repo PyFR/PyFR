@@ -2,6 +2,7 @@ import numpy as np
 
 from pyfr.mpiutil import get_comm_rank_root
 from pyfr.exprs import ExprEvaluator
+from pyfr.fieldexprs import FieldExprs
 from pyfr.plugins.triggers.base import BaseTriggerSource
 from pyfr.points import PointSampler
 from pyfr.util import first
@@ -22,13 +23,17 @@ class PointTriggerSource(BaseTriggerSource):
             cfg, cfgsect, self._valid_reds
         )
         self._red_name = red
-        self._eval = ExprEvaluator([expr])
         self._cmp = cmp
         self._threshold = threshold
 
         system = intg.system
-        self._elementscls = system.elementscls
+        elementscls, ndims = system.elementscls, system.ndims
         self._privars = first(system.ele_map.values()).privars
+        self._con_to_pri = elementscls.con_to_pri(ndims, cfg)
+
+        fexprs = FieldExprs(elementscls, ndims, cfg)
+        self._eval = ExprEvaluator([fexprs.lower(expr)])
+        self._state = fexprs.state_fields(self._eval.vars)
 
         self._psampler = PointSampler(system.mesh,
                                       cfg.getliteral(cfgsect, 'pts'))
@@ -46,8 +51,11 @@ class PointTriggerSource(BaseTriggerSource):
 
         if rank == root:
             # Convert conservative to primitive
-            psamps = self._elementscls.con_to_pri(samps.T, self.cfg)
+            psamps = self._con_to_pri(samps.T)
             subs = dict(zip(self._privars, psamps))
+
+            # Supply the state quantities which the condition depends on
+            subs |= self._state(subs)
             vals, = self._eval(subs)
 
             match self._red_name:

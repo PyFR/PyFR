@@ -17,12 +17,20 @@ Sets constants used in the simulation
     *float*
 
 #. ``cpTref`` --- product of specific heat at constant pressure and
-   reference temperature for ``navier-stokes`` with Sutherland's Law:
+   reference temperature for ``navier-stokes`` with Sutherland's Law
+   or the power law:
 
    *float*
 
 #. ``cpTs`` --- product of specific heat at constant pressure and
    Sutherland temperature for ``navier-stokes`` with Sutherland's Law:
+
+   *float*
+
+#. ``visc-exp`` --- exponent of the temperature ratio for
+   ``navier-stokes`` with the power law, where the viscosity is ``mu``
+   times the ratio of the temperature to the reference temperature
+   raised to this power:
 
    *float*
 

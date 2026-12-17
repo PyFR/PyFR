@@ -83,7 +83,7 @@ class EntropyFilter(BaseShockCapturing):
                     u=eles.scal_upts[uin], uf=eles._scal_fpts,
                     entmin_int=entmin, ef_filter=ef_filter, vdm=vdm_ef,
                     invvdm=invvdm, m0=m0, mean_wts=eles.mean_wts,
-                    update=int(update)
+                    update=int(update), defs=eles.defs
                 )
 
             return kern

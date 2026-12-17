@@ -11,7 +11,7 @@
 % endfor
 
     // Compute the pressure
-    p = ${c['gamma'] - 1}*(E - 0.5*invrho*${pyfr.dot('rhov[{i}]', i=ndims)});
+    ${pyfr.expand('state', 's', p='p')};
 
     // Density and energy fluxes
 % for i in range(ndims):
@@ -34,7 +34,7 @@
 % endfor
 
     // Compute the pressure
-    p = ${c['gamma'] - 1}*(E - 0.5*invrho*${pyfr.dot('s[{i}]', i=(1, ndims + 1))});
+    ${pyfr.expand('state', 's', p='p')};
 
     // Density and energy fluxes
     f[0] = s[1];

@@ -13,9 +13,13 @@
     // Sum the left and right velocities and take the normal
     fpdtype_t nv = ${pyfr.dot('n[{i}]', 'vl[{i}] + vr[{i}]', i=ndims)};
 
+    // Compute the left and right bulk moduli
+    fpdtype_t kl, kr;
+    ${pyfr.expand('state', 'ul', bulk='kl')};
+    ${pyfr.expand('state', 'ur', bulk='kr')};
+
     // Estimate the maximum wave speed / 2
-    fpdtype_t a = sqrt(${0.25*c['gamma']}*(pl + pr)/(ul[0] + ur[0]))
-                + 0.25*fabs(nv);
+    fpdtype_t a = sqrt(0.25*(kl + kr)/(ul[0] + ur[0])) + 0.25*fabs(nv);
 
     // Output
 % for i in range(nvars):

@@ -20,7 +20,7 @@ Parameterises the solver with
 
         - ``viscosity-correction`` --- viscosity correction:
 
-          ``none`` | ``sutherland``
+          ``none`` | ``sutherland`` | ``power-law``
 
         - ``shock-capturing`` --- shock capturing scheme:
 

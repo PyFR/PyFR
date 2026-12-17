@@ -55,8 +55,8 @@ stores a common uniform clock ``t`` alongside the observer pressures
    ``[(x, y, z), (x, y, z), ...]``
 
 #. ``rho, u, v, w, p`` --- the constant far field properties of the
-   flow, with the far field sound speed following from the ideal gas
-   law:
+   flow, with the far field sound speed following from the equation
+   of state:
 
     *float*
 

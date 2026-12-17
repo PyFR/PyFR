@@ -48,7 +48,7 @@ derived yplus
 
 # Wall heat flux; positive into the wall
 derived q-wall
-    -((mu/Pr)*(grad_cpT_x*norm_x + grad_cpT_y*norm_y +
+    -(kappa*(grad_cpT_x*norm_x + grad_cpT_y*norm_y +
     grad_cpT_z*norm_z))
 
 # Vorticity from the instantaneous velocity gradients

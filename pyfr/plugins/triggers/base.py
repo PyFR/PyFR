@@ -4,7 +4,6 @@ from collections import defaultdict
 
 import numpy as np
 
-from pyfr.inifile import process_expr
 from pyfr.mpiutil import get_comm_rank_root
 
 
@@ -76,7 +75,7 @@ class BaseTriggerSource:
             raise ValueError('Invalid condition syntax')
 
         red = m[1]
-        expr = process_expr(m[2], c)
+        expr = m[2]
         cmp = _cmp_ops[m[3]]
         tstr = m[4].strip()
         threshold = float(c.get(tstr, tstr))

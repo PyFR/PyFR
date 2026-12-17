@@ -9,6 +9,7 @@ import h5py
 import numpy as np
 
 from pyfr.exprs import ExprEvaluator
+from pyfr.fieldexprs import FieldExprs
 from pyfr.inifile import Inifile
 from pyfr.mpiutil import get_comm_rank_root, init_mpi
 from pyfr.plugins.base import BaseCLIPlugin
@@ -127,7 +128,12 @@ class _Series:
             ndims = self.pts.shape[1]
             wanted, support = soln_exprs(self.elementscls, ndims, self.cfg,
                                          tabs)
-            ns |= AlgebraicEvaluator(wanted, support, ns)(ns)
+            tev = AlgebraicEvaluator(wanted, support, ns)
+
+            # Supply the state quantities which these depend on
+            fexprs = FieldExprs(self.elementscls, ndims, self.cfg)
+            ns |= fexprs.state_fields(tev.vars)(ns)
+            ns |= tev(ns)
 
         # Evaluate the inline expressions over the augmented namespace
         shape = self.data.shape[1:]
@@ -555,10 +561,14 @@ class SamplerCLIPlugin(BaseCLIPlugin):
             s.cfg, ndims, s.elementscls, ', '.join(args.stats), {}, {}
         )
 
+        # Supply the state quantities which the field integrands depend on
+        fev = ExprEvaluator(avgs.values(), compound=ns)
+        fexprs = FieldExprs(s.elementscls, ndims, s.cfg)
+        ns |= fexprs.state_fields(fev.vars)(ns)
+
         # Time average each field integrand via the trapezoidal rule
-        vals = ExprEvaluator(avgs.values(), compound=ns)(ns)
         favg = {n: np.trapezoid(v, t, axis=-1)/(t[-1] - t[0])
-                for n, v in zip(avgs, vals)}
+                for n, v in zip(avgs, fev(ns))}
 
         # Finalise the algebraic derived quantities
         aderived = {n: e for n, e in derived.items() if n in alg}
