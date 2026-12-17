@@ -46,8 +46,9 @@ def _parse_stanzas(text):
             if stanza:
                 yield stanza
 
-            m = re.fullmatch(r'([a-z-]+) ([^\s=]+)(?: requires '
-                             r'([^=]+?))?(?: ?= ?(.+))?', norm)
+            m = re.fullmatch(r'([a-z-]+) ([^\s=]+)'
+                             r'(?: when ([a-z-]+) ([^\s=]+))?'
+                             r'(?: requires ([^=]+?))?(?: ?= ?(.+))?', norm)
             if m is None or m[1] not in KEYWORDS:
                 raise ValueError(f'Invalid stanza header on line {ln}')
 
@@ -57,12 +58,16 @@ def _parse_stanzas(text):
         yield stanza
 
 
-def _parse_table(text):
+def _parse_table(text, tags):
     registry, sets = {}, {}
     requires = defaultdict(list)
 
-    for kw, name, reqs, body in _parse_stanzas(text):
+    for kw, name, tag, pat, reqs, body in _parse_stanzas(text):
         body = body.strip()
+
+        # Skip the stanzas which are for systems with another property
+        if tag and not re.fullmatch(pat, tags[tag]):
+            continue
 
         if reqs:
             requires[name].extend(reqs.split())
@@ -94,15 +99,19 @@ def deriv_fields(exprs):
 
 
 class StatsTables:
-    def __init__(self, tables, ndims, kind):
-        self.ndims = ndims
+    def __init__(self, elementscls, cfg, ndims, kind):
+        self.elementscls, self.cfg, self.ndims = elementscls, cfg, ndims
+        self.consts = cfg.items_as('constants', float)
         self.registry, self.sets = {}, {}
         self.requires = defaultdict(list)
 
+        # Obtain the properties of the system stanzas can be restricted to
+        tags = elementscls.tags(ndims, cfg)
+
         # Each table is a resource directory inside a solver package
-        for t in tables:
+        for t in elementscls.stats_tables(cfg):
             path = files(t).joinpath('stats', f'{kind}-{ndims}d.txt')
-            reg, sets, req = _parse_table(path.read_text())
+            reg, sets, req = _parse_table(path.read_text(), tags)
 
             # Later tables may add to, but never redefine, quantities
             if dups := self.registry.keys() & reg.keys():
@@ -132,10 +141,10 @@ class StatsTables:
 
         return deps
 
-    def check_requires(self, names, consts):
+    def check_requires(self, names):
         for n in names:
             for r in self.requires.get(n, []):
-                if r not in consts:
+                if r not in self.consts:
                     raise ValueError(f'Statistics quantity {n} requires '
                                      f'the {r} constant')
 
@@ -219,14 +228,13 @@ class StatsTables:
 
         return alg
 
-    def expand(self, cfg, spec):
+    def expand(self, spec):
         self.validate()
         names, snames = self.resolve(spec)
         seen = self.dependencies(names)
 
         # Validate constant requirements over the sets and the closure
-        c = cfg.items_as('constants', float)
-        self.check_requires((*snames, *seen), c)
+        self.check_requires((*snames, *seen))
 
         # Bin the closure by group in table order
         groups = {g: {} for g in KEYWORDS[:-1]}
@@ -236,7 +244,7 @@ class StatsTables:
 
         return groups, self.classify(seen)
 
-    def exprs(self, elementscls, cfg, names):
+    def exprs(self, names):
         if missing := set(names) - self.registry.keys():
             raise ValueError('Unknown derived quantities: '
                              f'{', '.join(sorted(missing))}')
@@ -244,10 +252,10 @@ class StatsTables:
         seen = self.dependencies(names)
 
         # Validate constant requirements over the closure
-        c = cfg.items_as('constants', float)
-        self.check_requires(seen, c)
+        self.check_requires(seen)
 
         # Lower the expressions; constants may contain dashes
+        c, cfg, elementscls = self.consts, self.cfg, self.elementscls
         fexprs = FieldExprs(elementscls, self.ndims, cfg)
         aux = fexprs.aux
         cpat = '|'.join(map(re.escape, fexprs.consts))
@@ -265,5 +273,5 @@ class StatsTables:
 
 
 def soln_exprs(elementscls, ndims, cfg, names):
-    tabs = StatsTables(elementscls.stats_tables(cfg), ndims, 'soln')
-    return tabs.exprs(elementscls, cfg, names)
+    tabs = StatsTables(elementscls, cfg, ndims, 'soln')
+    return tabs.exprs(names)

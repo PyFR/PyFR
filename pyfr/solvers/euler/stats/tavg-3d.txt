@@ -22,7 +22,7 @@ derived mach
     sqrt((u*u + v*v + w*w)*rho/bulk)
 
 # Isentropic Mach number from the mean surface pressure
-derived isen-mach requires p-total
+derived isen-mach when eos ideal requires p-total
     sqrt((2/(gamma - 1))*(pow(p-total/p, (gamma - 1)/gamma) - 1))
 
 set loading

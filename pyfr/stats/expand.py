@@ -39,8 +39,8 @@ def _merge_exprs(exprs, new, proc, what):
 def expand_exprs(cfg, ndims, elementscls, spec, avgs, funs):
     c = cfg.items_as('constants', float)
     fexprs = FieldExprs(elementscls, ndims, cfg)
-    tabs = StatsTables(elementscls.stats_tables(cfg), ndims, 'tavg')
-    groups, alg = tabs.expand(cfg, spec)
+    tabs = StatsTables(elementscls, cfg, ndims, 'tavg')
+    groups, alg = tabs.expand(spec)
 
     # Merge the package fields with the user expressions
     avgs, aliases = _merge_exprs(avgs, groups['field'], fexprs.lower, 'avg')

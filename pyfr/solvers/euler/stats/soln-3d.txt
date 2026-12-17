@@ -9,5 +9,5 @@ derived mach
     mach
 
 # Isentropic Mach number from the total pressure
-derived isen-mach requires p-total
+derived isen-mach when eos ideal requires p-total
     sqrt((2/(gamma - 1))*(pow(p-total/p, (gamma - 1)/gamma) - 1))

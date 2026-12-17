@@ -32,8 +32,8 @@ parameters required.
 isen-mach
 =========
 
-Isentropic Mach number assuming a known total pressure.  Reads
-``p-total`` from ``[constants]``.
+Isentropic Mach number of an ideal gas assuming a known total
+pressure.  Reads ``p-total`` from ``[constants]``.
 
 cp
 ==
