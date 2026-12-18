@@ -6,7 +6,7 @@ from pyfr.dsl import BaseCodeGenerator, Simplifier, parse_expr
 from pyfr.dsl.derivs import Differentiator
 from pyfr.dsl.nodes import Float, Int, Var, walk_expr
 from pyfr.dsl.rewriter import rename_vars
-from pyfr.exprs import NPEvalCodeGenerator, npeval
+from pyfr.exprs import ExprEvaluator
 from pyfr.mpiutil import get_comm_rank_root, mpi
 from pyfr.nputil import Quaternion
 from pyfr.plugins.common import OutputClock
@@ -63,9 +63,8 @@ class PrescribedMotion(BaseMotion):
 
         self.kin = self._kinematics()
 
-        # Render the expressions for evaluation on the host
-        gen = NPEvalCodeGenerator().generate
-        self._hexprs = {k: gen(v) for k, v in self.kin.items()}
+        # Evaluate the expressions together on the host
+        self._eval = ExprEvaluator(list(self.kin.values()))
 
         self.advance(intg.tcurr)
 
@@ -159,11 +158,11 @@ class PrescribedMotion(BaseMotion):
 
     def advance(self, t, force=None, moment=None):
         comps = 'xyz'[:self.ndims]
+        vals = dict(zip(self.kin, self._eval({'t': t})))
 
         def state(kind, comps):
-            exprs = [self._hexprs[f'frame_{kind}_{c}'] for c in comps]
-
-            return np.array([npeval(e, {'t': t}) for e in exprs], dtype=float)
+            return np.array([vals[f'frame_{kind}_{c}'] for c in comps],
+                            dtype=float)
 
         self.floc, self.fvelo = state('loc', comps), state('velo', comps)
         self.faccel = state('accel', comps)
@@ -404,8 +403,7 @@ class FreeMotion(BaseMotion):
 
 class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
     name = 'nirf'
-    systems = 'euler|navier-stokes'
-    dimensions = '2|3'
+    when = {'system': 'euler|navier-stokes'}
 
     _sdata_dtype = np.dtype([
         ('origin', 'f8', 3), ('loc', 'f8', 3), ('velo', 'f8', 3),
@@ -445,7 +443,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         # Bind any runtime frame parameters to the kernels
         for eles in intg.system.ele_map.values():
             for name, (spec, value) in externs.items():
-                eles.set_external(name, spec, value=value)
+                eles.srcdefs.extern(name, spec, value=value)
 
         self._init_forces(intg)
 

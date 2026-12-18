@@ -8,7 +8,6 @@ from pyfr.inifile import Inifile
 from pyfr.mpiutil import get_comm_rank_root
 from pyfr.stats import tavg_exprs
 from pyfr.plugins.common import OutputClock
-from pyfr.plugins.fieldeval import compile_expr
 from pyfr.plugins.mixins import BackendMixin, PostactionMixin, RegionMixin
 from pyfr.plugins.soln.base import BaseSolnPlugin
 from pyfr.util import first

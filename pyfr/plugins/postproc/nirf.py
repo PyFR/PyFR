@@ -6,8 +6,7 @@ from pyfr.plugins.postproc.base import BasePostProcPlugin
 
 class NIRFPostProc(BasePostProcPlugin):
     name = 'nirf'
-    systems = 'euler|navier-stokes'
-    dimensions = '2|3'
+    when = {'system': 'euler|navier-stokes'}
     export_types = '.*'
     transform = True
     source_prefix = 'soln'

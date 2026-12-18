@@ -11,13 +11,14 @@ class BasePostProcPlugin(BasePlugin):
     needs_gridh = False
     fields = {}
 
-    @property
-    def needs_grads(self):
-        return bool(self.grad_fields or self.lap_fields)
     # Mark plugins which modify the data in place instead of adding fields
     transform = False
 
     source_prefix = None
+
+    @property
+    def needs_grads(self):
+        return bool(self.grad_fields or self.lap_fields)
 
     def __init__(self, source, cfg, export_type=None, kind=None, want=None):
         cfgsect = f'postproc-plugin-{self.name}'

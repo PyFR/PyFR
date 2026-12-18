@@ -163,7 +163,7 @@ class BaseElements:
         vars |= dict(zip('xyz', coords.swapaxes(0, 1)))
 
         # Evaluate the ICs from the config file
-        ics = [npeval(exprs[dv], vars) for dv in self.privars]
+        ics = ExprEvaluator([exprs[dv] for dv in self.privars])(vars)
 
         # Allocate
         scal_upts = np.empty((self.nupts, self.nvars, self.neles))

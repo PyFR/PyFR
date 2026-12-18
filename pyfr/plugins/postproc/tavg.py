@@ -250,6 +250,8 @@ class TavgDataSource(BaseDataSource):
         return dnames, derivs
 
     def prepare(self, mesh, soln, pp_plugins):
+        super().prepare(mesh, soln, pp_plugins)
+
         # Augment averaged data with derived fields, gradients and Laplacians
         aliases = self.texprs.aliases
         gridh = any(pp.needs_gridh for pp in pp_plugins)
@@ -267,7 +269,6 @@ class TavgDataSource(BaseDataSource):
         if self.cfg.getint('solver', 'order') < 2:
             raise ValueError('Statistics field expansion requires a solution '
                              'of order >= 2')
-        super().prepare(mesh, soln, pp_plugins)
 
         # Averaged data lacks stored gradients; compute them on demand
         rec = FieldRecovery(mesh, self.cfg)

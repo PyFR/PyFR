@@ -40,6 +40,7 @@ class BaseDataSource:
     @cached_property
     def diff_con_to_pri(self):
         return self.elementscls.diff_con_to_pri(self.ndims, self.cfg)
+
     @property
     def plugins(self):
         pps = subclasses_where(BasePostProcPlugin, source_prefix=self.prefix)
