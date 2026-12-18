@@ -20,13 +20,13 @@ class NIRFPostProc(BasePostProcPlugin):
         # Form the rotation matrix and the cross product matrix of omega
         self._R = Quaternion(sdata['quat']).to_rotmat()[:ndims, :ndims]
         self._W = np.cross(np.eye(3), sdata['omega'])[:ndims, :ndims]
-        self._velo = sdata['velo'][:ndims]
+        self._velo = sdata['velo']
 
         # Locate the centre of rotation in the body and lab frames
-        self._x0 = np.array(sdata['origin'][:ndims])
+        self._x0 = sdata['origin']
         self._x0lab = self._x0.copy()
         if self.cfg.getbool(self.cfgsect, 'apply-translation', False):
-            self._x0lab += sdata['loc'][:ndims]
+            self._x0lab += sdata['loc']
 
     def _process(self, data):
         ndims, R, W = self.ndims, self._R, self._W

@@ -1,10 +1,11 @@
+from dataclasses import dataclass, replace
 import math
 
 import numpy as np
 
 from pyfr.dsl import BaseCodeGenerator, Simplifier, parse_expr
 from pyfr.dsl.derivs import Differentiator
-from pyfr.dsl.nodes import Float, Int, Var, walk_expr
+from pyfr.dsl.nodes import Float, Int, Var
 from pyfr.dsl.rewriter import rename_vars
 from pyfr.exprs import ExprEvaluator
 from pyfr.mpiutil import get_comm_rank_root, mpi
@@ -20,6 +21,24 @@ def _subst(tpl, subs):
     return rename_vars(parse_expr(tpl), subs)
 
 
+@dataclass
+class FrameState:
+    loc: np.ndarray
+    velo: np.ndarray
+    accel: np.ndarray
+    quat: np.ndarray
+    omega: np.ndarray
+    alpha: np.ndarray
+
+
+@dataclass
+class FreeFrameState(FrameState):
+    jerk: np.ndarray
+    ajerk: np.ndarray
+    tode: float
+    dt_ode: float
+
+
 class BaseMotion:
     name = None
     needs_force = False
@@ -30,15 +49,16 @@ class BaseMotion:
         self.ndims = intg.system.ndims
         self.tol = tol
 
-        # Start with no history of how the accelerations are changing
-        self.fjerk, self.fajerk = np.zeros(self.ndims), np.zeros(3)
-
-        # Update on the first call, which also chooses the next interval
-        self.dt_ode = 0
-
     @property
     def rmat(self):
-        return self.fquat.to_rotmat()
+        return Quaternion(self.state.quat).to_rotmat()
+
+    def restore(self, sdata):
+        # Take over those parts of our state which the saved state holds
+        saved = {k: sdata[k].copy() for k in vars(self.state)
+                 if k in sdata.dtype.names}
+
+        self.state = replace(self.state, **saved)
 
     def frame_params(self):
         return {}
@@ -73,12 +93,6 @@ class PrescribedMotion(BaseMotion):
 
         csubs = cfg.items('constants') | {'pi': str(math.pi)}
         expr = parse_expr(cfg.getexpr(cfgsect, name, '0.0', subs=csubs))
-
-        # Ensure the expression depends upon t alone
-        for n in walk_expr(expr):
-            if isinstance(n, Var) and n.name != 't':
-                raise ValueError(f'Unknown variable {n.name!r} in option '
-                                 f'{name!r} of [{cfgsect}]')
 
         return self._simp(expr)
 
@@ -160,16 +174,16 @@ class PrescribedMotion(BaseMotion):
         comps = 'xyz'[:self.ndims]
         vals = dict(zip(self.kin, self._eval({'t': t})))
 
-        def state(kind, comps):
+        def vec(kind, comps):
             return np.array([vals[f'frame_{kind}_{c}'] for c in comps],
                             dtype=float)
 
-        self.floc, self.fvelo = state('loc', comps), state('velo', comps)
-        self.faccel = state('accel', comps)
-        self.fquat = Quaternion.from_euler(*state('rot', 'xyz'))
-        self.fomega, self.falpha = state('omega', 'xyz'), state('alpha', 'xyz')
-
-        self.tode_last = t
+        self.state = FrameState(
+            loc=vec('loc', comps), velo=vec('velo', comps),
+            accel=vec('accel', comps),
+            quat=Quaternion.from_euler(*vec('rot', 'xyz')).q,
+            omega=vec('omega', 'xyz'), alpha=vec('alpha', 'xyz')
+        )
 
 
 class FreeMotion(BaseMotion):
@@ -199,18 +213,19 @@ class FreeMotion(BaseMotion):
 
             return np.array(v, dtype=float)
 
-        self.floc, self.fvelo = vec('frame-loc0'), vec('frame-velo0')
-        self.fquat = self._parse_rot0()
-        self.fomega = self._rvec('frame-omega0')
-
-        # Leave the accelerations for the first update to take from the forces
-        self.faccel, self.falpha = np.zeros(ndims), np.zeros(3)
+        # Leave the accelerations and their rates for the first update, which
+        # a zero interval brings about on the first call
+        self.state = FreeFrameState(
+            loc=vec('frame-loc0'), velo=vec('frame-velo0'),
+            accel=np.zeros(ndims), quat=self._parse_rot0().q,
+            omega=self._rvec('frame-omega0'), alpha=np.zeros(3),
+            jerk=np.zeros(ndims), ajerk=np.zeros(3), tode=intg.tcurr,
+            dt_ode=0.0
+        )
 
         # Bound the error in the state between updates
         self._atol = cfg.getfloat(cfgsect, 'atol', 0)
         self._rtol = cfg.getfloat(cfgsect, 'rtol', 0)
-
-        self.tode_last = intg.tcurr
 
         self.kin = self._kinematics()
 
@@ -232,11 +247,10 @@ class FreeMotion(BaseMotion):
             s = subs(c, L='loc', V='velo', A='accel', J='jerk', B='baccel',
                      K='bjerk')
 
-            kin |= {
-                f'frame_loc_{c}': _subst('L + T*(V + T*(0.5*A + J*T/6.0))', s),
-                f'frame_velo_{c}': _subst('V + T*(A + 0.5*J*T)', s),
-                f'frame_baccel_{c}': _subst('B + K*T', s)
-            }
+            kin[f'frame_loc_{c}'] = _subst('L + T*(V + T*(0.5*A + J*T/6.0))',
+                                           s)
+            kin[f'frame_velo_{c}'] = _subst('V + T*(A + 0.5*J*T)', s)
+            kin[f'frame_baccel_{c}'] = _subst('B + K*T', s)
 
         # Zero the rates and the angles turned through about x and y in 2D
         psubs = {f'P{i}': Float(0.0) for i in range(3)}
@@ -249,10 +263,8 @@ class FreeMotion(BaseMotion):
             if f'frame_ajerk_{c}' in kin:
                 s = subs(c, W='omega', A='alpha', J='ajerk')
 
-                kin |= {
-                    f'frame_omega_{c}': _subst('W + T*(A + 0.5*J*T)', s),
-                    f'frame_alpha_{c}': _subst('A + J*T', s)
-                }
+                kin[f'frame_omega_{c}'] = _subst('W + T*(A + 0.5*J*T)', s)
+                kin[f'frame_alpha_{c}'] = _subst('A + J*T', s)
                 psubs[f'P{i}'] = _subst('T*(W + T*(0.5*A + J*T/6.0))', s)
 
         # Rotate the orientation through those angles, to second order
@@ -275,10 +287,8 @@ class FreeMotion(BaseMotion):
 
         if self.ndims == 3:
             v = cfg.getliteral(cfgsect, name, (0,)*3)
-        elif np.isscalar(v := cfg.getliteral(cfgsect, name, 0)):
-            v = [0, 0, v]
         else:
-            raise ValueError(f'{name} must be a scalar in 2D')
+            v = [0, 0, cfg.getfloat(cfgsect, name, 0)]
 
         return np.array(v, dtype=float)
 
@@ -315,24 +325,23 @@ class FreeMotion(BaseMotion):
             return Quaternion([1, 0, 0, 0])
 
     def frame_params(self):
-        ndims = self.ndims
+        ndims, s = self.ndims, self.state
         rmat = self.rmat[:ndims, :ndims]
 
         # Resolve the linear acceleration and its rate of change
-        baccel = rmat.T @ self.faccel
-        wxb = np.cross(self.fomega, np.pad(baccel, (0, 3 - ndims)))
-        bjerk = rmat.T @ self.fjerk - wxb[:ndims]
+        baccel = rmat.T @ s.accel
+        wxb = np.cross(s.omega, np.pad(baccel, (0, 3 - ndims)))
+        bjerk = rmat.T @ s.jerk - wxb[:ndims]
 
-        lin = {'loc': self.floc, 'velo': self.fvelo, 'accel': self.faccel,
-               'jerk': self.fjerk, 'baccel': baccel, 'bjerk': bjerk}
-        ang = {'omega': self.fomega, 'alpha': self.falpha,
-               'ajerk': self.fajerk}
+        lin = {'loc': s.loc, 'velo': s.velo, 'accel': s.accel,
+               'jerk': s.jerk, 'baccel': baccel, 'bjerk': bjerk}
+        ang = {'omega': s.omega, 'alpha': s.alpha, 'ajerk': s.ajerk}
 
-        ev = {'frame_tode': self.tode_last}
+        ev = {'frame_tode': s.tode}
         ev |= {f'frame_{k}_{c}': v[i] for k, v in lin.items()
                for i, c in enumerate('xyz'[:ndims])}
 
-        # Pass only the rates about z in 2D
+        # Add the angular state about each axis of rotation
         ev |= {f'frame_{k}_{c}': v[i] for k, v in ang.items()
                for i, c in enumerate('xyz') if ndims == 3 or c == 'z'}
 
@@ -340,12 +349,12 @@ class FreeMotion(BaseMotion):
                      for i, j in ndrange(ndims, ndims)}
 
     def should_advance(self, t):
-        return t - self.tode_last >= self.dt_ode - self.tol
+        return t - self.state.tode >= self.state.dt_ode - self.tol
 
     def _next_interval(self, dt, errs, mags):
         facs = [self._maxfac]
 
-        # Scale the interval so each part of the state meets its tolerance
+        # Scale the interval to meet each tolerance; the error goes as dt**3
         for err, mag in zip(errs, mags):
             if err:
                 tol = self._atol + self._rtol*mag
@@ -354,63 +363,57 @@ class FreeMotion(BaseMotion):
         return dt*min(facs)
 
     def advance(self, t, force, moment):
-        ndims, norm = self.ndims, np.linalg.norm
+        ndims, norm, s = self.ndims, np.linalg.norm, self.state
 
-        dt = t - self.tode_last
+        dt = t - s.tode
 
         # Move the state to where the extrapolation shown to the flow has it
-        fomega = self.fomega + dt*(self.falpha + 0.5*dt*self.fajerk)
-        phi = dt*(self.fomega + dt*(0.5*self.falpha + dt*self.fajerk/6))
-        self.fquat = (self.fquat*Quaternion([1, *(0.5*phi)])).normalised()
+        omega = s.omega + dt*(s.alpha + 0.5*dt*s.ajerk)
+        phi = dt*(s.omega + dt*(0.5*s.alpha + dt*s.ajerk/6))
+        quat = (Quaternion(s.quat)*Quaternion([1, *(0.5*phi)])).normalised()
 
-        fvelo = self.fvelo + dt*(self.faccel + 0.5*dt*self.fjerk)
-        self.floc += dt*(self.fvelo + dt*(0.5*self.faccel + dt*self.fjerk/6))
+        velo = s.velo + dt*(s.accel + 0.5*dt*s.jerk)
+        loc = s.loc + dt*(s.velo + dt*(0.5*s.accel + dt*s.jerk/6))
 
         # Take the accelerations from the forces on the state reached
         if ndims == 2:
-            falpha = np.array([0, 0, moment[0] / self.inertia])
-            falpha *= self._rot_mask
+            alpha = np.array([0, 0, moment[0] / self.inertia])
+            alpha *= self._rot_mask
         else:
-            gyro = np.cross(fomega, self.inertia @ fomega)
+            gyro = np.cross(omega, self.inertia @ omega)
 
             # Solve for the angular acceleration about the free axes alone
             m = self._rot_mask
-            falpha = np.zeros(3)
-            falpha[m] = np.linalg.solve(self.inertia[np.ix_(m, m)],
-                                        (moment - gyro)[m])
+            alpha = np.zeros(3)
+            alpha[m] = np.linalg.solve(self.inertia[np.ix_(m, m)],
+                                       (moment - gyro)[m])
 
         # Rotate the body-axis force into lab axes for the acceleration
-        faccel = self.rmat[:ndims, :ndims] @ force / self.mass
-        faccel *= self._trans_mask
+        accel = quat.to_rotmat()[:ndims, :ndims] @ force / self.mass
+        accel *= self._trans_mask
 
         # Estimate the errors in the velocities
-        errs = [0.5*dt*norm(faccel - self.faccel - dt*self.fjerk),
-                0.5*dt*norm(falpha - self.falpha - dt*self.fajerk),
+        errs = [0.5*dt*norm(accel - s.accel - dt*s.jerk),
+                0.5*dt*norm(alpha - s.alpha - dt*s.ajerk),
                 norm(phi)**3 / 6]
-        mags = [norm(fvelo), norm(fomega), 1]
-        self.dt_ode = self._next_interval(dt, errs, mags)
+        mags = [norm(velo), norm(omega), 1]
+        dt_ode = self._next_interval(dt, errs, mags)
 
         # Difference the accelerations for the next extrapolation
         if dt > 0:
-            self.fjerk = (faccel - self.faccel) / dt
-            self.fajerk = (falpha - self.falpha) / dt
+            jerk, ajerk = (accel - s.accel) / dt, (alpha - s.alpha) / dt
+        else:
+            jerk, ajerk = s.jerk, s.ajerk
 
-        self.fomega, self.falpha = fomega, falpha
-        self.fvelo, self.faccel = fvelo, faccel
-
-        self.tode_last = t
+        self.state = FreeFrameState(
+            loc=loc, velo=velo, accel=accel, quat=quat.q, omega=omega,
+            alpha=alpha, jerk=jerk, ajerk=ajerk, tode=t, dt_ode=dt_ode
+        )
 
 
 class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
     name = 'nirf'
     when = {'system': 'euler|navier-stokes'}
-
-    _sdata_dtype = np.dtype([
-        ('origin', 'f8', 3), ('loc', 'f8', 3), ('velo', 'f8', 3),
-        ('accel', 'f8', 3), ('jerk', 'f8', 3), ('quat', 'f8', 4),
-        ('omega', 'f8', 3), ('alpha', 'f8', 3), ('ajerk', 'f8', 3),
-        ('tode_last', 'f8'), ('dt_ode', 'f8')
-    ])
 
     def __init__(self, intg, cfgsect):
         super().__init__(intg, cfgsect)
@@ -431,7 +434,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         self.motion = m = motioncls(intg, cfgsect, self.tol)
 
         if (sdata := intg.initstate.get(self.sprefix)) is not None:
-            self._restore_state(sdata)
+            m.restore(sdata)
 
         intg.serialiser.register(self.sprefix,
                                  lambda: self._serialise_data(intg))
@@ -439,47 +442,11 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         externs = self._init_frame(intg)
 
         self._transform_bcs(intg, externs)
-
-        # Bind any runtime frame parameters to the kernels
-        for eles in intg.system.ele_map.values():
-            for name, (spec, value) in externs.items():
-                eles.srcdefs.extern(name, spec, value=value)
-
+        self._init_source(intg, externs)
         self._init_forces(intg)
 
         if not intg.isrestart:
             self._transform_ics(intg)
-
-        gen = BaseCodeGenerator().generate
-
-        def texts(kind, comps):
-            return [gen(m.kin[f'frame_{kind}_{c}']) for c in comps]
-
-        # Render the frame parameters for the source term kernels
-        tplargs = {
-            'frame_omega': texts('omega', 'xyz'),
-            'frame_alpha': texts('alpha', 'xyz'),
-            'frame_baccel': texts('baccel', 'xyz'[:ndims]),
-            'frame_origin': self.origin.tolist()
-        }
-
-        for eles in intg.system.ele_map.values():
-            eles.add_src_macro('pyfr.plugins.solver.kernels.macros.nirf',
-                               'nirf_source', tplargs, ploc=True, soln=True)
-
-    def _restore_state(self, sdata):
-        ndims, m = self.ndims, self.motion
-
-        m.floc = np.array(sdata['loc'][:ndims])
-        m.fvelo = np.array(sdata['velo'][:ndims])
-        m.faccel = np.array(sdata['accel'][:ndims])
-        m.fjerk = np.array(sdata['jerk'][:ndims])
-        m.fquat = Quaternion(sdata['quat'])
-        m.fomega = np.array(sdata['omega'])
-        m.falpha = np.array(sdata['alpha'])
-        m.fajerk = np.array(sdata['ajerk'])
-        m.tode_last = float(sdata['tode_last'])
-        m.dt_ode = float(sdata['dt_ode'])
 
     def _body_frame(self, kin, pos):
         ndims = self.ndims
@@ -558,6 +525,28 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         # Offer the frame parameters as externs to the rewritten expressions
         intg.system.rewrite_bc_exprs(body_frame, externs)
 
+    def _init_source(self, intg, externs):
+        kin, gen = self.motion.kin, BaseCodeGenerator().generate
+
+        def texts(kind, comps):
+            return [gen(kin[f'frame_{kind}_{c}']) for c in comps]
+
+        # Render the frame parameters for the source term kernels
+        tplargs = {
+            'frame_omega': texts('omega', 'xyz'),
+            'frame_alpha': texts('alpha', 'xyz'),
+            'frame_baccel': texts('baccel', 'xyz'[:self.ndims]),
+            'frame_origin': self.origin.tolist()
+        }
+
+        for eles in intg.system.ele_map.values():
+            # Bind any runtime frame parameters to the kernels
+            for name, (spec, value) in externs.items():
+                eles.srcdefs.extern(name, spec, value=value)
+
+            eles.add_src_macro('pyfr.plugins.solver.kernels.macros.nirf',
+                               'nirf_source', tplargs, ploc=True, soln=True)
+
     def _init_forces(self, intg):
         cfg, cfgsect = self.cfg, self.cfgsect
 
@@ -615,9 +604,10 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
 
     def _transform_ics(self, intg):
         ndims, m = self.ndims, self.motion
+        s = m.state
 
         # Freeze the frame parameters at their values at the start of the run
-        state = {'loc': m.floc, 'velo': m.fvelo, 'omega': m.fomega}
+        state = {'loc': s.loc, 'velo': s.velo, 'omega': s.omega}
         kin = {f'frame_{k}_{c}': Float(float(v))
                for k, vals in state.items() for c, v in zip('xyz', vals)}
         kin |= {f'frame_rmat_{i}{j}': Float(float(m.rmat[i, j]))
@@ -668,11 +658,11 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         self._advance(intg, due)
 
         _, rank, root = get_comm_rank_root()
-        m, nr = self.motion, 1 if self.ndims == 2 else 3
-        euler = m.fquat.to_euler()
+        s, nr = self.motion.state, 1 if self.ndims == 2 else 3
+        euler = Quaternion(s.quat).to_euler()
 
-        state = [*euler[-nr:], *m.fomega[-nr:], *m.falpha[-nr:],
-                 *m.floc, *m.fvelo, *m.faccel]
+        state = [*euler[-nr:], *s.omega[-nr:], *s.alpha[-nr:],
+                 *s.loc, *s.velo, *s.accel]
 
         # Publish the frame state for use by triggers
         if rank == root:
@@ -693,12 +683,8 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         # Bring the frame up to date, as its state is about to be saved
         self._advance(intg, True)
 
-        m, pad = self.motion, (0, 3 - self.ndims)
+        # Save the centre of rotation alongside the state of the motion
+        vals = {'origin': self.origin} | vars(self.motion.state)
+        dtype = [(k, 'f8', np.shape(v)) for k, v in vals.items()]
 
-        # Pad the linear vectors to three components for the saved state
-        vecs = (self.origin, m.floc, m.fvelo, m.faccel, m.fjerk)
-        lin = [np.pad(v, pad) for v in vecs]
-        sdata = (*lin, m.fquat.q, m.fomega, m.falpha, m.fajerk, m.tode_last,
-                 m.dt_ode)
-
-        return np.void(sdata, dtype=self._sdata_dtype)
+        return np.void(tuple(vals.values()), dtype=dtype)
