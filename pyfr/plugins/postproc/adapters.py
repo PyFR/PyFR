@@ -37,7 +37,7 @@ class PostProcData:
     def stack(self, names):
         return np.stack([self.pvars[n] for n in names], axis=-1)
 
-    def unstack(self, names, vals):
+    def copyto(self, names, vals):
         for n, v in zip(names, np.moveaxis(vals, -1, 0)):
             self.pvars[n][:] = v
 

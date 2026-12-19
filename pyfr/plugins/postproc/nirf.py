@@ -44,7 +44,7 @@ class NIRFPostProc(BasePostProcPlugin):
 
         # Transform the velocity, u_lab = R*(u_body + omega x r) + V
         u = (data.stack(vnames) + r @ W.T) @ R.T + self._velo
-        data.unstack(vnames, u)
+        data.copyto(vnames, u)
 
         if data.has_grads:
             # Stack the gradients as (..., variable, direction)
@@ -54,4 +54,4 @@ class NIRFPostProc(BasePostProcPlugin):
 
             # Add the frame rotation rate to the velocity gradient, then rotate
             G[..., 1:ndims + 1, :] = R @ (G[..., 1:ndims + 1, :] + W)
-            data.unstack(gnames, (G @ R.T).reshape(*ploc.shape[:-1], -1))
+            data.copyto(gnames, (G @ R.T).reshape(*ploc.shape[:-1], -1))
