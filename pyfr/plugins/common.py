@@ -210,13 +210,18 @@ class DatasetAppender:
 
 
 class OutputClock:
-    def __init__(self, intg, dt, tol):
-        self.dt, self.tol = dt, tol
+    def __init__(self, intg, dt, tol=None, initial=False):
+        self.dt = dt
+        self.tol = 5*intg.dtmin if tol is None else tol
 
         # Register our output times with the integrator
         intg.call_plugin_dt(intg.tcurr, dt)
 
         self.reset(intg.tcurr)
+
+        # Mark a new run as due on its first call
+        if initial and not intg.isrestart:
+            self.tlast -= dt
 
     def reset(self, t):
         self.tbase = self.tlast = t

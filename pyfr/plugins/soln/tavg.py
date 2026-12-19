@@ -78,7 +78,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
         self.nsteps = None
 
         # Register our output times with the integrator
-        self._clock = OutputClock(intg, dtout, self.tol)
+        self._clock = OutputClock(intg, dtout)
 
         # Mark ourselves as not currently averaging
         self._started = False

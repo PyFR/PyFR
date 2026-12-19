@@ -568,12 +568,8 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
             if cfg.hasopt(cfgsect, 'dt-out'):
                 dt_out = cfg.getfloat(cfgsect, 'dt-out')
 
-                # Register our output times with the integrator
-                self._clock = OutputClock(intg, dt_out, self.tol)
-
-                # Write the first record of a new run at its start
-                if not intg.isrestart:
-                    self._clock.tlast -= dt_out
+                # Register our output times and write the initial record
+                self._clock = OutputClock(intg, dt_out, initial=True)
             else:
                 self._clock = None
                 self.nsteps_out = cfg.getint(cfgsect, 'nsteps-out', 1)

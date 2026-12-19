@@ -77,13 +77,8 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
             # Output time step and last output time
             dt_out = self.cfg.getfloat(cfgsect, 'dt-out')
 
-            # Register our output times with the integrator
-            self._clock = OutputClock(intg, dt_out, self.tol)
-
-            # If we're not restarting then make sure we write out the
-            # initial solution when we are called for the first time
-            if not intg.isrestart:
-                self._clock.tlast -= dt_out
+            # Register our output times and write the initial solution
+            self._clock = OutputClock(intg, dt_out, initial=True)
 
     def _prepare_metadata(self, intg):
         comm, rank, root = get_comm_rank_root()
