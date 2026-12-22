@@ -1,4 +1,5 @@
 from dataclasses import dataclass, replace
+from functools import cached_property
 import math
 
 import numpy as np
@@ -53,12 +54,8 @@ class BaseMotion:
     def rmat(self):
         return Quaternion(self.state.quat).to_rotmat()
 
-    def restore(self, sdata):
-        # Take over those parts of our state which the saved state holds
-        saved = {k: sdata[k].copy() for k in vars(self.state)
-                 if k in sdata.dtype.names}
-
-        self.state = replace(self.state, **saved)
+    def restore(self, saved):
+        pass
 
     def frame_params(self):
         return {}
@@ -345,8 +342,13 @@ class FreeMotion(BaseMotion):
         ev |= {f'frame_{k}_{c}': v[i] for k, v in ang.items()
                for i, c in enumerate('xyz') if ndims == 3 or c == 'z'}
 
-        return ev | {f'frame_rmat_{i}{j}': rmat[i, j]
-                     for i, j in ndrange(ndims, ndims)}
+        ev |= {f'frame_rmat_{i}{j}': rmat[i, j]
+               for i, j in ndrange(ndims, ndims)}
+
+        return ev
+
+    def restore(self, saved):
+        self.state = replace(self.state, **saved)
 
     def should_advance(self, t):
         return t - self.state.tode >= self.state.dt_ode - self.tol
@@ -358,7 +360,7 @@ class FreeMotion(BaseMotion):
         for err, mag in zip(errs, mags):
             if err:
                 tol = self._atol + self._rtol*mag
-                facs.append((self._saffac*tol / err)**(1/3))
+                facs.append(math.cbrt(self._saffac*tol / err))
 
         return dt*min(facs)
 
@@ -431,10 +433,10 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         self.origin = np.array(origin, dtype=float)
 
         motioncls = subclass_where(BaseMotion, name=cfg.get(cfgsect, 'motion'))
-        self.motion = m = motioncls(intg, cfgsect, self.tol)
+        self.motion = motioncls(intg, cfgsect, self.tol)
 
         if (sdata := intg.initstate.get(self.sprefix)) is not None:
-            m.restore(sdata)
+            self._restore_data(sdata)
 
         intg.serialiser.register(self.sprefix,
                                  lambda: self._serialise_data(intg))
@@ -580,7 +582,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
                 fields = self._state_fields + self._force_fields
                 self._init_series(intg, fields)
 
-    @property
+    @cached_property
     def _state_fields(self):
         comps = 'xyz'[:self.ndims]
         rcomps = 'z' if self.ndims == 2 else 'xyz'
@@ -591,7 +593,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
 
         return fields
 
-    @property
+    @cached_property
     def _force_fields(self):
         comps = 'xyz'[:self.ndims]
         rcomps = 'z' if self.ndims == 2 else 'xyz'
@@ -645,13 +647,13 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         elif self._clock is None:
             return intg.nacptsteps % self.nsteps_out == 0
         else:
-            return self._clock.due(intg.tcurr)
+            return self._clock.is_due(intg.tcurr)
 
     def __call__(self, intg):
         due = self._output_due(intg)
 
         # Bring the frame up to date whenever its state is to be written
-        self._advance(intg, due)
+        self._advance(intg, due=due)
 
         _, rank, root = get_comm_rank_root()
         s, nr = self.motion.state, 1 if self.ndims == 2 else 3
@@ -667,7 +669,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         if due:
             # Advance the output clock to the most recent due time
             if self._clock is not None:
-                self._clock.advance(intg.tcurr)
+                self._clock.advance_to(intg.tcurr)
 
             force, moment = self._integrate_forces(intg)
 
@@ -675,9 +677,16 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
             if rank == root:
                 self._write(intg.tcurr, [*state, *force, *moment])
 
+    def _restore_data(self, sdata):
+        # Hand the motion every saved field but our centre of rotation
+        saved = {k: sdata[k].copy() for k in sdata.dtype.names
+                 if k != 'origin'}
+
+        self.motion.restore(saved)
+
     def _serialise_data(self, intg):
         # Bring the frame up to date, as its state is about to be saved
-        self._advance(intg, True)
+        self._advance(intg, due=True)
 
         # Save the centre of rotation alongside the state of the motion
         vals = {'origin': self.origin} | vars(self.motion.state)

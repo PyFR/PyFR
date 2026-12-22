@@ -299,7 +299,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
         self.prevstep = intg.nacptsteps
 
         # See if we are due to write and/or accumulate this step
-        dowrite = self._clock.due(intg.tcurr)
+        dowrite = self._clock.is_due(intg.tcurr)
         doaccum = intg.nacptsteps % self._accum_nsteps == 0
 
         if dowrite or doaccum:
@@ -311,7 +311,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
                     self._write_avgs(intg)
 
                 # Advance the output clock to the most recent due time
-                self._clock.advance(intg.tcurr)
+                self._clock.advance_to(intg.tcurr)
 
     @memoize
     def _get_zero_kerns(self):

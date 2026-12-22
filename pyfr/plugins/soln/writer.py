@@ -149,13 +149,13 @@ class WriterPlugin(PostactionMixin, RegionMixin, BaseSolnPlugin):
 
         if self._trigger_only:
             self._do_write(intg)
-        elif not self._clock.due(intg.tcurr):
+        elif not self._clock.is_due(intg.tcurr):
             return
         else:
             self._do_write(intg)
 
             # Advance the output clock to the most recent due time
-            self._clock.advance(intg.tcurr)
+            self._clock.advance_to(intg.tcurr)
 
     def trigger_for(self, intg, action):
         self._do_write(intg)

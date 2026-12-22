@@ -226,10 +226,10 @@ class OutputClock:
     def reset(self, t):
         self.tbase = self.tlast = t
 
-    def due(self, t):
+    def is_due(self, t):
         return t - self.tlast >= self.dt - self.tol
 
-    def advance(self, t):
+    def advance_to(self, t):
         # Count the whole output intervals which have elapsed
         nout = (t - self.tbase + self.tol) // self.dt
 
