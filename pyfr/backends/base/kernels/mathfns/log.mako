@@ -1,16 +1,18 @@
 ${qual}static inline fpdtype_t ${cname}(fpdtype_t x)
 {
-    // Split x into its exponent e and a mantissa m in [1, 2)
-    union { fpdtype_t f; fp_uint_t u; } _b;
+    // Increment the exponent of x if its mantissa exceeds sqrt(2)
+    union { fpdtype_t f; fpdtype_uint_t u; } _b, _e;
     _b.f = x;
-    int _e = (int)((_b.u >> ${eshift}) & ${hex(emask)}) - ${ebias};
-    _b.u = (_b.u & ${hex(mmask)}) | ${hex(one_bits)};
+    _b.u += ${hex(sqrt2_carry)};
 
-    // Halve m if it exceeds sqrt(2) and increment e to compensate
-    fpdtype_t m = _b.f;
-    int big = m > ${sqrt2}${fsuffix};
-    m = big ? 0.5${fsuffix}*m : m;
-    fpdtype_t e = (fpdtype_t)(_e + big);
+    // Split x into its exponent e and a mantissa m in (sqrt(1/2), sqrt(2)]
+    _e.u = ((_b.u >> ${eshift}) & ${hex(emask)}) | ${hex(int_bits)};
+    _b.u = (_b.u & ${hex(mmask)}) + ${hex(sqrt2_base)};
+
+    // Convert e to floating point and fence it from reassociation
+    _e.f -= ${int_bias}${fsuffix};
+    _e.u &= ~(fpdtype_uint_t) 0xff;
+    fpdtype_t m = _b.f, e = _e.f;
 
     // Approximate log(m) = f - s*(f - r) using the series for 2*atanh(s)
     fpdtype_t f = m - 1, s = f / (2 + f), w = s*s;

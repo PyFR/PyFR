@@ -8,9 +8,9 @@ typedef ${pyfr.npdtype_to_ctype(fpdtype)} fpdtype_t;
 typedef ${pyfr.npdtype_to_ctype(ixdtype)} ixdtype_t;
 // Unsigned integer matching fpdtype_t's width (for bit tricks)
 % if pyfr.npdtype_to_ctype(fpdtype) == 'double':
-typedef ulong fp_uint_t;
+typedef ulong fpdtype_uint_t;
 % else:
-typedef uint fp_uint_t;
+typedef uint fpdtype_uint_t;
 % endif
 typedef bfloat bf16;
 

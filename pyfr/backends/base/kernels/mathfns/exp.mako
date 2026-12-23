@@ -13,7 +13,8 @@ ${qual}static inline fpdtype_t ${cname}(fpdtype_t x)
     fpdtype_t p = ${poly};
 
     // Scale by 2^n by assembling its exponent bits directly
-    union { fpdtype_t f; fp_uint_t u; } _b;
-    _b.u = (fp_uint_t)((int)n + ${ebias}) << ${eshift};
+    union { fpdtype_t f; fpdtype_uint_t u; } _b;
+    _b.f = n + ${int_bias}${fsuffix};
+    _b.u <<= ${eshift};
     return p*_b.f;
 }

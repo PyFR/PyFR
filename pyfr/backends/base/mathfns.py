@@ -26,7 +26,8 @@ def _fp_params(fpdtype):
     return {
         'fsuffix': _fsuffix(fpdtype), 'eshift': eshift, 'ebias': ebias,
         'emask': 2*fi.maxexp - 1, 'mmask': (1 << eshift) - 1,
-        'one_bits': ebias << eshift
+        'one_bits': ebias << eshift, 'int_bits': (ebias + eshift) << eshift,
+        'int_bias': float(2**eshift + ebias)
     }
 
 
@@ -175,10 +176,14 @@ class LogMathFn(BaseMathFn):
         return (c / wmax**np.arange(deg + 1)).tolist()
 
     def tplargs(self, fpdtype):
-        fi = np.finfo(fpdtype)
+        fi, fp = np.finfo(fpdtype), _fp_params(fpdtype)
 
         # Fit of the series for 2*atanh(s) - 2*s divided by s^3
         qcoef = self._series_coeffs(fi.eps)
+
+        # Mantissa bits of sqrt(2) in our type
+        utype = f'u{np.dtype(fpdtype).itemsize}'
+        ms = int(np.array(math.sqrt(2), fpdtype).view(utype)) & fp['mmask']
 
         with localcontext(Context(prec=40)):
             # Natural logarithm of our base
@@ -191,7 +196,8 @@ class LogMathFn(BaseMathFn):
             lbe = float(1 / lnb)
 
         return {
-            'sqrt2': math.sqrt(2), 'lb2hi': lb2hi, 'lb2lo': lb2lo,
+            'sqrt2_carry': fp['mmask'] - ms, 'lb2hi': lb2hi, 'lb2lo': lb2lo,
+            'sqrt2_base': fp['one_bits'] - fp['mmask'] + ms,
             'lbe': lbe, 'poly': self._horner(qcoef, 'w', fpdtype)
         }
 
