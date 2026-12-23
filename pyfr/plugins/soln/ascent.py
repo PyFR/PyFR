@@ -13,6 +13,7 @@ from pyfr.mpiutil import get_comm_rank_root
 from pyfr.plugins.common import region_data
 from pyfr.plugins.postproc import FaceInfo, get_source
 from pyfr.plugins.soln.base import BaseSolnPlugin
+from pyfr.readers.native import Solution
 from pyfr.shapes import BaseShape, apply_op, proj_pts
 from pyfr.subdiv import get_subdiv
 from pyfr.util import (FilePathGen, first, paren_depths,
@@ -185,6 +186,13 @@ class _IntegratorAdapter:
 
         groups = {'grad'} if grads else set()
         names = self.source.pvar_names(groups=groups)
+
+        if pp_plugins:
+            # Give the plugins the state which a solution file would hold
+            state = self.intg.serialiser.serialise()
+            sfile = Solution(self.scfg, None, None, state=state)
+
+            self.source.prepare(self.mesh, sfile, pp_plugins)
 
         def get_pvars(etype, eidxs):
             # Stack the solution and any gradients as the reader does
@@ -736,7 +744,7 @@ class AscentRenderer:
             pipe = self._pipelines[sname]
 
             # Assemble each field in the same patch order as the mesh
-            merged = defaultdict(list)
+            merged, plocs = defaultdict(list), []
             for args in source.samples(get_pvars, key):
                 # Run the postproc plugins for this source/key
                 data = pipe(*args)
@@ -818,10 +826,4 @@ class AscentPlugin(BaseSolnPlugin):
         self._renderer = AscentRenderer(adapter, intg.isrestart)
 
     def __call__(self, intg):
-        renderer = self._renderer
-        adapter = _IntegratorAdapter(intg, intg.cfg, self.cfgsect)
-
-        # Let the plugins see the current state
-        adapter.prepare(renderer.postproc_plugins, renderer.need_grads)
-
-        renderer.render(adapter)
+        self._renderer.render(_IntegratorAdapter(intg, intg.cfg, self.cfgsect))

@@ -453,7 +453,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
     def _body_frame(self, kin, pos):
         ndims = self.ndims
         comps, vkeys = 'xyz'[:ndims], 'uvw'[:ndims]
-        simp, gen = Simplifier().simplify_fully, BaseCodeGenerator().generate
+        simp, gen = Simplifier().simplify_fully, BaseCodeGenerator.generate
 
         subs = {f'X{i}': Float(v) for i, v in enumerate(self.origin.tolist())}
         subs |= {f'P{i}': p for i, p in enumerate(pos)}
@@ -528,7 +528,7 @@ class NIRFPlugin(PublishMixin, SeriesWriterMixin, BaseSolverPlugin):
         intg.system.rewrite_bc_exprs(body_frame, externs)
 
     def _init_source(self, intg, externs):
-        kin, gen = self.motion.kin, BaseCodeGenerator().generate
+        kin, gen = self.motion.kin, BaseCodeGenerator.generate
 
         def texts(kind, comps):
             return [gen(kin[f'frame_{kind}_{c}']) for c in comps]
