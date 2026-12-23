@@ -1,9 +1,11 @@
+from math import copysign
+
 from pyfr.dsl.nodes import (ArrayInit, Assign, Binary, Block, Break, Call,
                             Cast, Comment, Continue, DoWhile, DSLCall, DSLVar,
                             ExprStmt, Float, For, If, Index, Int, MultiDecl,
-                            Postfix, Program, Region, String, Ternary, Typedef,
-                            Unary, Var, VarDecl, While, COMPOUND_ASSIGN,
-                            PRECEDENCE, RIGHT_ASSOC)
+                            Number, Postfix, Program, Region, String, Ternary,
+                            Typedef, Unary, Var, VarDecl, While,
+                            COMPOUND_ASSIGN, PRECEDENCE, RIGHT_ASSOC)
 
 
 class BaseCodeGenerator:
@@ -186,6 +188,10 @@ class BaseCodeGenerator:
 
     @classmethod
     def _format_stmt_body(cls, stmt, nind, comments=True):
+        # Brace an if so that no later else can pair with it
+        if isinstance(stmt, If):
+            stmt = Block([stmt])
+
         sstr = cls._generate_statement(stmt, nind)
 
         # Indent an unbraced body one level past its keyword
@@ -256,6 +262,10 @@ class BaseCodeGenerator:
                 return PRECEDENCE['?']
             case Assign(_, _):
                 return PRECEDENCE['=']
+            case Unary() | Cast():
+                return PRECEDENCE['unary']
+            case Number(val) if copysign(1, val) < 0:
+                return PRECEDENCE['unary']
             case _:
                 return cls._non_op_prec
 
@@ -280,11 +290,20 @@ class BaseCodeGenerator:
         return estr
 
     @classmethod
+    def _generate_operand(cls, expr):
+        if cls._get_precedence(expr) < cls._non_op_prec:
+            return f'({cls._generate_expr(expr)})'
+        else:
+            return cls._generate_expr(expr)
+
+    @classmethod
     def _generate_expr(cls, expr):
         match expr:
             case Int(val, suffix, ishex):
                 return (hex(val) if ishex else str(val)) + suffix
             case Float(val, suffix, ishex):
+                val = float(val)
+
                 return (val.hex() if ishex else str(val)) + suffix
             case String(val):
                 return f'"{val.translate(cls._str_esc)}"'
@@ -297,8 +316,8 @@ class BaseCodeGenerator:
                             f'{cls._generate_expr(right)}')
                 # ** has no C spelling, so lower it to a call
                 elif op == '**':
-                    return (f'pow({cls._generate_expr(left)}, '
-                            f'{cls._generate_expr(right)})')
+                    return (f'pow({cls._generate_subexpr(left)}, '
+                            f'{cls._generate_subexpr(right)})')
                 else:
                     lstr = cls._generate_expr(left)
                     rstr = cls._generate_expr(right)
@@ -313,13 +332,9 @@ class BaseCodeGenerator:
 
                     return f'{lstr} {op} {rstr}'
             case Unary(op, operand):
-                ostr = cls._generate_expr(operand)
-                if isinstance(operand, (Binary, Ternary, Assign, Unary)):
-                    ostr = f'({ostr})'
-
-                return f'{op}{ostr}'
+                return f'{op}{cls._generate_operand(operand)}'
             case Postfix(op, operand):
-                return f'{cls._generate_expr(operand)}{op}'
+                return f'{cls._generate_operand(operand)}{op}'
             case Ternary(cond, true, false):
                 tprec = PRECEDENCE['?']
 
@@ -346,9 +361,9 @@ class BaseCodeGenerator:
             case Call(func, args):
                 astr = ', '.join(cls._generate_subexpr(a) for a in args)
 
-                return f'{cls._generate_expr(func)}({astr})'
+                return f'{cls._generate_operand(func)}({astr})'
             case Index(array, index):
-                arr = cls._generate_expr(array)
+                arr = cls._generate_operand(array)
                 idx = cls._generate_expr(index)
 
                 return f'{arr}[{idx}]'
