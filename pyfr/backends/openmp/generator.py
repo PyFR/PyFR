@@ -59,7 +59,7 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                 ast = self._stage_reduce(ast, va)
 
         # Vectorise a cooperative body across the items of a SoA group
-        if self.lanemodel.coop and not self.lanemodel.fenced:
+        if self.lanemodel.coop and not (self.islist or self.lanemodel.fenced):
             ast = self._lower_intrinsics(ast)
             shared = [d.name for d in self.lanemodel.decls]
             try:

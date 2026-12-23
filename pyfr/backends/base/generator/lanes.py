@@ -516,6 +516,8 @@ class LaneGroup(BaseLaneModel):
             raise ValueError(f'Invalid coop specification {spec!r}')
         if gen.ndim != 1:
             raise ValueError('Cooperative kernels must be 1D')
+        if n is None and gen.islist:
+            raise ValueError('Cooperative list kernels can not be fitted')
 
         # Leave the lanes and groups of a fitted block until storage is known
         if n is None:

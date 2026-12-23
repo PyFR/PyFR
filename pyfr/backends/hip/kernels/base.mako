@@ -60,8 +60,8 @@ __device__ static inline void pyfr_load_vec(void *d, void *s)
 #define PYFR_LOAD_VEC(dst, src) pyfr_load_vec(dst, src)
 
 % if ndies > 1:
-// Give each die a contiguous range of blocks
-#define PYFR_BLOCK_ID ((blockIdx.x % ${ndies})*(gridDim.x / ${ndies}) + min(blockIdx.x % ${ndies}, gridDim.x % ${ndies}) + blockIdx.x / ${ndies})
+// Deal chunks of 256 blocks to the dies in turn
+#define PYFR_BLOCK_ID (blockIdx.x < gridDim.x - gridDim.x % ${256*ndies} ? ((blockIdx.x / ${256*ndies})*${ndies} + blockIdx.x % ${ndies})*256 + (blockIdx.x / ${ndies}) % 256 : blockIdx.x)
 % else:
 #define PYFR_BLOCK_ID blockIdx.x
 % endif

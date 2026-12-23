@@ -303,8 +303,6 @@ class BaseKernelGenerator:
                 raise ValueError('2D kernels do not support tiled matrices')
 
         # Validate list kernel argument constraints
-        if self.islist and self.lanemodel.coop:
-            raise ValueError('List kernels can not be cooperative')
         if self.islist and any(v.ismpi or v.isreduce for v in vargs):
             raise ValueError('List kernels do not support MPI or reduce '
                              'arguments')

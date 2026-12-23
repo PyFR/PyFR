@@ -201,15 +201,16 @@ class BaseGPUKernelGenerator(BaseKernelGenerator):
         return f'_bl / {lsz}'
 
     def _lane_indexing(self):
-        # Have the lane-group of the block take an item of the range
-        if self.lanemodel.coop:
-            idx = self.lanemodel.indexing
-            pro, loop, item = idx.prologue, '', idx.item
-        # Have each lane take an entry of the list
-        elif self.islist:
-            pro = f'ixdtype_t _qj = {self._gid};'
+        # Have each lane-group or lane take an entry of the list
+        if self.islist:
+            qj = self._grp if self.lanemodel.coop else self._gid
+            pro = f'ixdtype_t _qj = {qj};'
             loop = f'if (_qj < {self.listname}[0])'
             item = f'ixdtype_t _x = {self.listname}[1 + _qj];'
+        # Have the lane-group of the block take an item of the range
+        elif self.lanemodel.coop:
+            idx = self.lanemodel.indexing
+            pro, loop, item = idx.prologue, '', idx.item
         # Have each lane take an item of the range
         elif self.ndim == 1:
             pro, item = f'ixdtype_t _x = {self._gid};', ''

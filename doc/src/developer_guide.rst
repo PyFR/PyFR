@@ -385,8 +385,8 @@ of the item:
 
 A kernel taking an ``in list ixdtype_t`` argument visits the items of
 that list, its ``dims`` and its body being those of a kernel over the
-range.  It takes no other list, MPI or reduction arguments and can not
-be cooperative.
+range.  It takes no other list, MPI or reduction arguments and, where
+cooperative, can not be fitted.
 
 PyFR-Mako Macros
 ----------------
