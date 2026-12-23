@@ -250,7 +250,7 @@ def expand(context, name, /, *args, **kwargs):
     renames = {p: parse_expr(str(v)) for p, v in params.items()}
     ast = rename_vars(ast, renames)
 
-    return '{\n' + BaseCodeGenerator().generate(ast) + '\n}'
+    return '{\n' + BaseCodeGenerator.generate(ast) + '\n}'
 
 
 def _dualise(name, args, body, tangent):

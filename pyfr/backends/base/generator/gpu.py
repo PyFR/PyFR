@@ -118,27 +118,26 @@ class BaseGPUKernelGenerator(BaseKernelGenerator):
         # Track 2D broadcast-col reductions for deferred writeback
         self._reduce_args = []
 
-        codegen = self.codegen_cls()
         args = {va.name: va for va in self.vectargs if not va.isreduce}
 
         # Stage the column arguments of the block ahead of its rows
         prologue = Program(self.lanemodel.prologue)
         prologue = Rewriter(self._deref_rules).transform(prologue, args)
-        preamble = self._generate(codegen, prologue)
+        preamble = self._generate(prologue)
 
         # Substitute the rules through the body
         ast = Rewriter(self._deref_rules).transform(self._ast, args)
 
         # Render the body
-        body = self._render_body(ast, codegen)
+        body = self._render_body(ast)
 
         # Reductions: accumulator decls + shared-memory epilogue
-        rpre, epilogue = self._render_reduce_epilogue(codegen)
+        rpre, epilogue = self._render_reduce_epilogue()
         preamble += f'\n{rpre}\n'
 
         return body, preamble, epilogue
 
-    def _render_reduce_epilogue(self, codegen):
+    def _render_reduce_epilogue(self):
         if not self._reduce_args:
             return '', ''
 
@@ -148,18 +147,18 @@ class BaseGPUKernelGenerator(BaseKernelGenerator):
             iexpr = Float(float(ident))
             stmts.append(rdecl)
             stmts += [ExprStmt(Assign(acc, iexpr)) for acc, _ in pairs]
-        preamble = self._generate(codegen, Program(stmts))
+        preamble = self._generate(Program(stmts))
 
         # Epilogue: combine each accumulator across the lanes which share it
         bx, by = self.block[:2]
         epilogue = f'{self._shared_prfx} fpdtype_t _rs[{bx*by}];'
         for _, pairs, _, va in self._reduce_args:
             for acc, dst in pairs:
-                epilogue += self._render_reduce_arg(codegen, va, acc, dst)
+                epilogue += self._render_reduce_arg(va, acc, dst)
 
         return preamble, epilogue
 
-    def _render_reduce_arg(self, codegen, va, acc, dst):
+    def _render_reduce_arg(self, va, acc, dst):
         bx, by = self.block[:2]
         lx, ly = self._lid
         lid = f'((int) {lx} + {bx}*(int) {ly})' if by > 1 else f'(int) {lx}'
@@ -175,19 +174,19 @@ class BaseGPUKernelGenerator(BaseKernelGenerator):
         combine = [self._accum_stmt(op, rv, prv)]
         code = xchg(['_rv'], ['fpdtype_t'], ['_rs'], size, combine, stride)
         code = rename_vars(Program(code), {'lidx': Var(lid)})
-        code = self._generate(codegen, code)
+        code = self._generate(code)
 
         # Have the first lane of the exchange pass the result on
         if va.isbroadcast:
-            tail = self._generate(codegen, self._atomic_stmt(op, dst, rv))
+            tail = self._generate(self._atomic_stmt(op, dst, rv))
             tail = f'if ({lid} == 0) {tail}'
         else:
-            tail = self._generate(codegen, ExprStmt(Assign(dst, rv)))
+            tail = self._generate(ExprStmt(Assign(dst, rv)))
             tail = f'if ({ly} == 0 && _x < _nx) {tail}'
 
         return f'''
             {{
-                fpdtype_t _rv = {self._generate(codegen, acc)};
+                fpdtype_t _rv = {self._generate(acc)};
                 {code}
                 {tail}
             }}'''

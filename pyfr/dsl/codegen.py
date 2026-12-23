@@ -29,21 +29,22 @@ class BaseCodeGenerator:
     # Spellings of the intrinsic calls a backend provides to the body
     intrinsics = {}
 
-    def __init__(self):
-        self.nind = 0
-        self.ind = ' '*4
+    # Text which indents a statement by one level of nesting
+    ind = ' '*4
 
-    def generate(self, ast):
+    @classmethod
+    def generate(cls, ast):
         if isinstance(ast, Program):
-            return self._generate_program(ast)
-        elif isinstance(ast, self._exprs):
-            return self._generate_expr(ast)
+            return cls._generate_program(ast)
+        elif isinstance(ast, cls._exprs):
+            return cls._generate_expr(ast)
         else:
-            return self._generate_statement(ast)
+            return cls._generate_statement(ast)
 
     # Lower a region kind to the text which opens it
-    def gen_region_open(self, kind, args=()):
-        marker = self.region_markers.get(kind)
+    @classmethod
+    def gen_region_open(cls, kind, args=()):
+        marker = cls.region_markers.get(kind)
 
         # Substitute the region arguments, if any, into the marker
         if marker is not None:
@@ -51,8 +52,9 @@ class BaseCodeGenerator:
 
         return marker
 
-    def _generate_region(self, node):
-        marker = self.gen_region_open(node.kind, node.args)
+    @classmethod
+    def _generate_region(cls, node, nind):
+        marker = cls.gen_region_open(node.kind, node.args)
 
         # Without a lowering, re-emit the pragma so the output re-parses
         if marker is None:
@@ -61,44 +63,47 @@ class BaseCodeGenerator:
             else:
                 args = ''
 
-            indent = self.nind*self.ind
-            block = self._generate_block(node)
+            indent = nind*cls.ind
+            block = cls._generate_block(node, nind)
             return f'#pragma pyfr {node.kind}{args}\n{indent}{block}'
         else:
-            return self._generate_block(node, marker)
+            return cls._generate_block(node, nind, marker)
 
-    def _generate_program(self, ast):
-        stmts = (self._gen_comments(s, '') + self._generate_statement(s)
+    @classmethod
+    def _generate_program(cls, ast):
+        stmts = (cls._gen_comments(s, '') + cls._generate_statement(s)
                  for s in ast.body)
         return '\n'.join(stmts)
 
     # Render the leading comment trivia of a node as prefix lines
-    def _gen_comments(self, node, indent):
-        cs = (self._generate_statement(Comment(*c)) for c in node.comments)
+    @classmethod
+    def _gen_comments(cls, node, indent):
+        cs = (cls._generate_statement(Comment(*c)) for c in node.comments)
         return ''.join(f'{c}\n{indent}' for c in cs)
 
-    def _generate_statement(self, stmt):
+    @classmethod
+    def _generate_statement(cls, stmt, nind=0):
         match stmt:
             case Typedef(old, new):
                 return f'typedef {old} {new};'
             case Comment(kind, text):
                 return f'// {text}' if kind == 'line' else f'/* {text} */'
             case VarDecl():
-                return self._generate_var_decl(stmt)
+                return cls._generate_var_decl(stmt)
             case MultiDecl():
-                return self._generate_multi_decl(stmt)
+                return cls._generate_multi_decl(stmt)
             case Block():
-                return self._generate_block(stmt)
+                return cls._generate_block(stmt, nind)
             case Region():
-                return self._generate_region(stmt)
+                return cls._generate_region(stmt, nind)
             case If():
-                return self._generate_if(stmt)
+                return cls._generate_if(stmt, nind)
             case While():
-                return self._generate_while(stmt)
+                return cls._generate_while(stmt, nind)
             case For():
-                return self._generate_for(stmt)
+                return cls._generate_for(stmt, nind)
             case DoWhile():
-                return self._generate_do_while(stmt)
+                return cls._generate_do_while(stmt, nind)
             case Break():
                 return 'break;'
             case Continue():
@@ -107,132 +112,143 @@ class BaseCodeGenerator:
                 if stmt.expr is None:
                     return ';'
                 else:
-                    return self._generate_expr(stmt.expr) + ';'
+                    return cls._generate_expr(stmt.expr) + ';'
             case _:
                 raise ValueError('Unknown statement type: '
                                  f'{type(stmt).__name__}')
 
-    def _generate_init(self, node):
+    @classmethod
+    def _generate_init(cls, node):
         if isinstance(node, ArrayInit):
-            return self._generate_array_init(node)
+            return cls._generate_array_init(node)
         else:
-            return self._generate_subexpr(node)
+            return cls._generate_subexpr(node)
 
-    def _generate_sizes(self, sizes):
-        return ''.join(f'[{self._generate_expr(s)}]' for s in sizes)
+    @classmethod
+    def _generate_sizes(cls, sizes):
+        return ''.join(f'[{cls._generate_expr(s)}]' for s in sizes)
 
-    def _decl_prefix(self, node):
+    @classmethod
+    def _decl_prefix(cls, node):
         # Lead with the qualifiers and the type, which a shared load may omit
         quals = 'shared '*node.shared + 'const '*node.const
 
         return quals + (f'{node.vtype} ' if node.vtype else '')
 
-    def _generate_var_decl(self, node, semi=True):
-        result = self._decl_prefix(node) + node.name
+    @classmethod
+    def _generate_var_decl(cls, node, semi=True):
+        result = cls._decl_prefix(node) + node.name
 
         if node.sizes:
-            result += self._generate_sizes(node.sizes)
+            result += cls._generate_sizes(node.sizes)
 
         if node.init:
-            result += ' = ' + self._generate_init(node.init)
+            result += ' = ' + cls._generate_init(node.init)
 
         return result + ';' if semi else result
 
-    def _generate_multi_decl(self, node, semi=True):
-        prefix = self._decl_prefix(node.decls[0])
+    @classmethod
+    def _generate_multi_decl(cls, node, semi=True):
+        prefix = cls._decl_prefix(node.decls[0])
 
         parts = []
         for d in node.decls:
             part = d.name
             if d.sizes:
-                part += self._generate_sizes(d.sizes)
+                part += cls._generate_sizes(d.sizes)
             if d.init:
-                part += ' = ' + self._generate_init(d.init)
+                part += ' = ' + cls._generate_init(d.init)
 
             parts.append(part)
 
         result = prefix + ', '.join(parts)
         return result + ';' if semi else result
 
-    def _generate_array_init(self, node):
-        parts = [self._generate_init(v) for v in node.values]
+    @classmethod
+    def _generate_array_init(cls, node):
+        parts = [cls._generate_init(v) for v in node.values]
 
         return '{' + ', '.join(parts) + '}'
 
-    def _generate_block(self, node, marker=None):
-        self.nind += 1
-        indent = self.nind*self.ind
-        body = [indent + self._gen_comments(s, indent) +
-                self._generate_statement(s) for s in node.body]
+    @classmethod
+    def _generate_block(cls, node, nind, marker=None):
+        indent = (nind + 1)*cls.ind
+        body = [indent + cls._gen_comments(s, indent) +
+                cls._generate_statement(s, nind + 1) for s in node.body]
 
         if marker:
             body = [indent + ln for ln in marker.split('\n')] + body
 
         lines = ['{'] + body
-        self.nind -= 1
-        lines.append(self.nind*self.ind + '}')
+        lines.append(nind*cls.ind + '}')
 
         return '\n'.join(lines)
 
-    def _format_stmt_body(self, stmt, comments=True):
-        sstr = self._generate_statement(stmt)
+    @classmethod
+    def _format_stmt_body(cls, stmt, nind, comments=True):
+        sstr = cls._generate_statement(stmt, nind)
 
         # Indent an unbraced body one level past its keyword
         if isinstance(stmt, (Block, Region)):
-            ind = self.nind*self.ind
+            ind = nind*cls.ind
         else:
-            ind = (self.nind + 1)*self.ind
+            ind = (nind + 1)*cls.ind
 
-        pre = self._gen_comments(stmt, ind) if comments else ''
+        pre = cls._gen_comments(stmt, ind) if comments else ''
         return f'\n{ind}{pre}{sstr}'
 
-    def _generate_if(self, node):
-        indent = self.nind*self.ind
-        result = (f'if ({self._generate_expr(node.cond)})'
-                  f'{self._format_stmt_body(node.then)}')
+    @classmethod
+    def _generate_if(cls, node, nind):
+        indent = nind*cls.ind
+        result = (f'if ({cls._generate_expr(node.cond)})'
+                  f'{cls._format_stmt_body(node.then, nind)}')
 
         # Emit any comments on the else branch ahead of the keyword
         if isinstance(node.else_, If):
-            pre = self._gen_comments(node.else_, indent)
-            estr = self._generate_if(node.else_)
+            pre = cls._gen_comments(node.else_, indent)
+            estr = cls._generate_if(node.else_, nind)
             result += f'\n{indent}{pre}else {estr}'
         elif node.else_:
-            pre = self._gen_comments(node.else_, indent)
-            result += (f'\n{indent}{pre}else'
-                       f'{self._format_stmt_body(node.else_, comments=False)}')
+            pre = cls._gen_comments(node.else_, indent)
+            ebody = cls._format_stmt_body(node.else_, nind, comments=False)
+            result += f'\n{indent}{pre}else{ebody}'
 
         return result
 
-    def _generate_while(self, node):
-        return (f'while ({self._generate_expr(node.cond)})'
-                + self._format_stmt_body(node.body))
+    @classmethod
+    def _generate_while(cls, node, nind):
+        return (f'while ({cls._generate_expr(node.cond)})'
+                + cls._format_stmt_body(node.body, nind))
 
-    def _generate_for(self, node):
+    @classmethod
+    def _generate_for(cls, node, nind):
         if node.init is None:
             istr = ''
         elif isinstance(node.init, VarDecl):
-            istr = self._generate_var_decl(node.init, semi=False)
+            istr = cls._generate_var_decl(node.init, semi=False)
         elif isinstance(node.init, MultiDecl):
-            istr = self._generate_multi_decl(node.init, semi=False)
+            istr = cls._generate_multi_decl(node.init, semi=False)
         else:
-            istr = self._generate_expr(node.init)
+            istr = cls._generate_expr(node.init)
 
-        cstr = self._generate_expr(node.cond) if node.cond else ''
-        sstr = self._generate_expr(node.step) if node.step else ''
+        cstr = cls._generate_expr(node.cond) if node.cond else ''
+        sstr = cls._generate_expr(node.step) if node.step else ''
 
         return (f'for ({istr}; {cstr}; {sstr})'
-                + self._format_stmt_body(node.body))
+                + cls._format_stmt_body(node.body, nind))
 
-    def _generate_do_while(self, node):
-        bstr = self._generate_statement(node.body)
-        cond = self._generate_expr(node.cond)
+    @classmethod
+    def _generate_do_while(cls, node, nind):
+        bstr = cls._generate_statement(node.body, nind)
+        cond = cls._generate_expr(node.cond)
 
         if isinstance(node.body, Block):
             return f'do{bstr} while ({cond});'
         else:
-            return f'do\n{(self.nind + 1)*self.ind}{bstr} while ({cond});'
+            return f'do\n{(nind + 1)*cls.ind}{bstr} while ({cond});'
 
-    def _get_precedence(self, expr):
+    @classmethod
+    def _get_precedence(cls, expr):
         match expr:
             case Binary(op, _, _):
                 return PRECEDENCE[op]
@@ -241,109 +257,112 @@ class BaseCodeGenerator:
             case Assign(_, _):
                 return PRECEDENCE['=']
             case _:
-                return self._non_op_prec
+                return cls._non_op_prec
 
-    def _generate_assign(self, node):
-        lstr = self._generate_expr(node.left)
+    @classmethod
+    def _generate_assign(cls, node):
+        lstr = cls._generate_expr(node.left)
 
         # Recover a compound assignment where the target is reused
         match node.right:
-            case Binary(op, l, r) if op in self._compound and l == node.left:
-                return f'{lstr} {op}= {self._generate_subexpr(r)}'
+            case Binary(op, l, r) if op in cls._compound and l == node.left:
+                return f'{lstr} {op}= {cls._generate_subexpr(r)}'
             case _:
-                return f'{lstr} = {self._generate_subexpr(node.right)}'
+                return f'{lstr} = {cls._generate_subexpr(node.right)}'
 
-    def _generate_subexpr(self, expr):
+    @classmethod
+    def _generate_subexpr(cls, expr):
         # Parenthesise comma expressions in single-expression contexts
-        estr = self._generate_expr(expr)
-        if self._get_precedence(expr) < PRECEDENCE['=']:
+        estr = cls._generate_expr(expr)
+        if cls._get_precedence(expr) < PRECEDENCE['=']:
             estr = f'({estr})'
 
         return estr
 
-    def _generate_expr(self, expr):
+    @classmethod
+    def _generate_expr(cls, expr):
         match expr:
             case Int(val, suffix, ishex):
                 return (hex(val) if ishex else str(val)) + suffix
             case Float(val, suffix, ishex):
                 return (val.hex() if ishex else str(val)) + suffix
             case String(val):
-                return f'"{val.translate(self._str_esc)}"'
+                return f'"{val.translate(cls._str_esc)}"'
             case Var(name):
                 return name
             case Binary(op, left, right):
                 prec = PRECEDENCE[op]
                 if op == ',':
-                    return (f'{self._generate_expr(left)},'
-                            f'{self._generate_expr(right)}')
+                    return (f'{cls._generate_expr(left)},'
+                            f'{cls._generate_expr(right)}')
                 # ** has no C spelling, so lower it to a call
                 elif op == '**':
-                    return (f'pow({self._generate_expr(left)}, '
-                            f'{self._generate_expr(right)})')
+                    return (f'pow({cls._generate_expr(left)}, '
+                            f'{cls._generate_expr(right)})')
                 else:
-                    lstr = self._generate_expr(left)
-                    rstr = self._generate_expr(right)
+                    lstr = cls._generate_expr(left)
+                    rstr = cls._generate_expr(right)
 
                     # Equal precedence needs parens unless right associative
-                    rprec = self._get_precedence(right)
+                    rprec = cls._get_precedence(right)
                     if rprec < prec + (op not in RIGHT_ASSOC):
                         rstr = f'({rstr})'
 
-                    if self._get_precedence(left) < prec:
+                    if cls._get_precedence(left) < prec:
                         lstr = f'({lstr})'
 
                     return f'{lstr} {op} {rstr}'
             case Unary(op, operand):
-                ostr = self._generate_expr(operand)
+                ostr = cls._generate_expr(operand)
                 if isinstance(operand, (Binary, Ternary, Assign, Unary)):
                     ostr = f'({ostr})'
 
                 return f'{op}{ostr}'
             case Postfix(op, operand):
-                return f'{self._generate_expr(operand)}{op}'
+                return f'{cls._generate_expr(operand)}{op}'
             case Ternary(cond, true, false):
                 tprec = PRECEDENCE['?']
 
                 # A condition of equal precedence would reassociate
-                cstr = self._generate_expr(cond)
-                if self._get_precedence(cond) <= tprec:
+                cstr = cls._generate_expr(cond)
+                if cls._get_precedence(cond) <= tprec:
                     cstr = f'({cstr})'
 
-                tstr = self._generate_expr(true)
-                if self._get_precedence(true) < tprec:
+                tstr = cls._generate_expr(true)
+                if cls._get_precedence(true) < tprec:
                     tstr = f'({tstr})'
 
-                fstr = self._generate_expr(false)
-                if self._get_precedence(false) < tprec:
+                fstr = cls._generate_expr(false)
+                if cls._get_precedence(false) < tprec:
                     fstr = f'({fstr})'
 
                 return f'{cstr} ? {tstr} : {fstr}'
             case Assign():
-                return self._generate_assign(expr)
+                return cls._generate_assign(expr)
             case Call(Var(name), args):
-                astr = ', '.join(self._generate_subexpr(a) for a in args)
+                astr = ', '.join(cls._generate_subexpr(a) for a in args)
 
-                return f'{self.func_names.get(name, name)}({astr})'
+                return f'{cls.func_names.get(name, name)}({astr})'
             case Call(func, args):
-                astr = ', '.join(self._generate_subexpr(a) for a in args)
+                astr = ', '.join(cls._generate_subexpr(a) for a in args)
 
-                return f'{self._generate_expr(func)}({astr})'
+                return f'{cls._generate_expr(func)}({astr})'
             case Index(array, index):
-                arr = self._generate_expr(array)
-                idx = self._generate_expr(index)
+                arr = cls._generate_expr(array)
+                idx = cls._generate_expr(index)
 
                 return f'{arr}[{idx}]'
             case Cast(ctype, inner):
-                istr = self._generate_expr(inner)
+                istr = cls._generate_expr(inner)
                 if isinstance(inner, (Binary, Ternary, Assign)):
                     istr = f'({istr})'
 
                 return f'({ctype}){istr}'
-            case DSLCall(name, args) if name in self.intrinsics:
-                args = [self._generate_expr(a) for a in args]
-                return self.intrinsics[name].format(*args)
+            case DSLCall(name, args) if name in cls.intrinsics:
+                args = [cls._generate_expr(a) for a in args]
+                return cls.intrinsics[name].format(*args)
             case DSLCall(name, args):
-                astr = ', '.join(self._generate_subexpr(a) for a in args)
+                astr = ', '.join(cls._generate_subexpr(a) for a in args)
 
                 return f'@{name}({astr})'
             case DSLVar(name):

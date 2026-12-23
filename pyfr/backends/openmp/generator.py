@@ -85,7 +85,7 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
 
         return stage(ast)
 
-    def _render_reduce(self, va, body, codegen):
+    def _render_reduce(self, va, body):
         decl, locs = self._reduce_locals(va.name, prod(va.cdims), va.ncdim)
         op, ra = va.reduceop, Var(f'_ra_{va.name}')
 
@@ -104,13 +104,13 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
         else:
             return body
 
-        dstr = self._generate(codegen, decl)
-        astr = self._generate(codegen, Program(accum))
+        dstr = self._generate(decl)
+        astr = self._generate(Program(accum))
         return f'{dstr}\n{body}\n{astr}'
 
     def _render_bcast_reduce(self):
         # Declare and flush the block's accumulators of each range reduction
-        codegen, soasz = self.codegen_cls(), self.soasz
+        soasz = self.soasz
         decls, flush = [], []
 
         for va in self._bcast_reduces:
@@ -130,15 +130,14 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                     {{
                         fpdtype_t _rv = {ident};
                         for (int _xj = 0; _xj < {soasz}; _xj++)
-                            {self._generate(codegen, accum)}
-                        {self._generate(codegen, atom)}
+                            {self._generate(accum)}
+                        {self._generate(atom)}
                     }}''')
 
         return '\n'.join(decls), '\n'.join(flush)
 
     def _render_staging(self):
         # Generate staging array declarations and atomic writeback code
-        codegen = self.codegen_cls()
         decls, atoms = [], []
 
         # Index _xi + _xj of the current lane in the staging arrays
@@ -168,8 +167,8 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                 dst, src = Index(gv, Index(vix, ix)), Index(rv, ix)
                 atoms.append(self._atomic_stmt(va.reduceop, dst, src))
 
-        dstr = self._generate(codegen, Program(decls))
-        astr = self._generate(codegen, Program(atoms))
+        dstr = self._generate(Program(decls))
+        astr = self._generate(Program(atoms))
         return dstr, astr
 
     def _render_bcol_reduce_init(self):

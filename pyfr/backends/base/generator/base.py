@@ -370,7 +370,7 @@ class BaseKernelGenerator:
         else:
             return VarDecl('fpdtype_t', name), [Var(name)]
 
-    def _render_reduce(self, va, body, codegen):
+    def _render_reduce(self, va, body):
         op, n = va.reduceop, prod(va.cdims)
 
         # Column and range reductions: per-item local + register accumulator
@@ -393,8 +393,8 @@ class BaseKernelGenerator:
                 dsts = [self._deref_arg(va)]
             accum = [self._atomic_stmt(op, d, l) for d, l in zip(dsts, locs)]
 
-        dstr = self._generate(codegen, decl)
-        astr = self._generate(codegen, Program(accum))
+        dstr = self._generate(decl)
+        astr = self._generate(Program(accum))
         return f'{dstr}\n{body}\n{astr}'
 
     def _finalise_ast(self, ast):
@@ -423,8 +423,8 @@ class BaseKernelGenerator:
 
         return lower(ast)
 
-    def _generate(self, codegen, ast):
-        return codegen.generate(self._lower_intrinsics(ast))
+    def _generate(self, ast):
+        return self.codegen_cls.generate(self._lower_intrinsics(ast))
 
     @property
     def helpers(self):
@@ -432,7 +432,7 @@ class BaseKernelGenerator:
         return '\n'.join(h.render(self.fpdtype, self._function_qual)
                          for h in self._helper_calls.values())
 
-    def _render_body(self, ast, codegen):
+    def _render_body(self, ast):
         # Lower math functions to helper function calls
         mfl = MathFnLowering(self.lower_fns)
         ast = mfl.visit(ast)
@@ -446,12 +446,12 @@ class BaseKernelGenerator:
         ast = self._finalise_ast(ast)
 
         # Generate the code for the body
-        body = self._generate(codegen, ast)
+        body = self._generate(ast)
 
         # Handle any reduction arguments
         for va in self.vectargs:
             if va.isreduce:
-                body = self._render_reduce(va, body, codegen)
+                body = self._render_reduce(va, body)
 
         return body
 
@@ -463,4 +463,4 @@ class BaseKernelGenerator:
         args = {va.name: va for va in self.vectargs if not va.isreduce}
         ast = Rewriter(self._deref_rules).transform(self._ast, args)
 
-        return self._render_body(ast, self.codegen_cls()), '', ''
+        return self._render_body(ast), '', ''
