@@ -2,8 +2,9 @@ from math import prod
 
 from pyfr.backends.base.generator import BaseKernelGenerator, CCodeGenerator
 from pyfr.backends.openmp.simd import NotVectorisable, SIMDLowering
-from pyfr.dsl.nodes import (ArrayInit, Assign, Binary, DSLVar, ExprStmt, If,
-                            Index, Int, Program, Var, VarDecl)
+from pyfr.dsl.nodes import (ArrayInit, Assign, Binary, DoWhile, DSLVar,
+                            ExprStmt, For, If, Index, Int, Program, Var,
+                            VarDecl, While, walk_ast)
 
 
 class OpenMPCodeGenerator(CCodeGenerator):
@@ -58,8 +59,13 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                 self._staged_reduces.append(va)
                 ast = self._stage_reduce(ast, va)
 
-        # Vectorise a cooperative body across the items of a SoA group
-        if self.lanemodel.coop and not (self.islist or self.lanemodel.fenced):
+        # Check if the body holds a loop which the lanes can walk together
+        loop = any(isinstance(n, (DoWhile, For, While)) for n in walk_ast(ast))
+        direct = not any(va.isview or va.isreduce for va in self.vectargs)
+        lowerable = self.lanemodel.coop or (loop and direct)
+
+        # Vectorise the body across the items of a SoA group
+        if lowerable and not (self.islist or self.lanemodel.fenced):
             ast = self._lower_intrinsics(ast)
             shared = [d.name for d in self.lanemodel.decls]
             try:

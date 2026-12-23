@@ -222,9 +222,11 @@ the top level with the ``shared`` qualifier:
 Shared storage is limited to the ``shared_budget`` of the backend.  On
 the OpenMP backend a cooperative body whose control flow does not
 depend on the item, and which writes no broadcast argument, is
-vectorised across the items of a SoA group.  Broadcast arguments may
-have a single dimension, in which case they are indexed directly and
-the matrix must have a single row.
+vectorised across the items of a SoA group.  The same is done for a
+kernel which is not cooperative when its body holds a loop and it takes
+no view or reduction arguments.  Broadcast arguments may have a single
+dimension, in which case they are indexed directly and the matrix must
+have a single row.
 
 ``coop='fit'`` has the backend place as many lane-groups in a block as
 fit the budget, one item each.  Loads and ``@sync();`` are then carried
