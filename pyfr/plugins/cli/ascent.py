@@ -5,10 +5,8 @@ from pyfr.mpiutil import init_mpi
 from pyfr.plugins.base import BaseCLIPlugin
 from pyfr.plugins.common import cli_external
 from pyfr.plugins.postproc import get_source
-from pyfr.plugins.soln.ascent import AscentRenderer, face_shape_ops
+from pyfr.plugins.soln.ascent import AscentRenderer
 from pyfr.readers.native import NativeReader
-from pyfr.shapes import BaseShape
-from pyfr.util import subclass_where
 
 
 class _CLIAdapter:
@@ -59,32 +57,13 @@ class _CLIAdapter:
         soln.data = {et: d[:, :nrows] for et, d in soln.data.items()}
 
         self.source.prepare(self.mesh, soln, pp_plugins)
-
-    def block(self, etype, eidxs, grads):
-        soln = self._soln
-        block = soln.data[etype][..., eidxs]
         names = self.source.pvar_names(soln.rownames, soln.groups)
 
-        return names, self.source.to_pvars(block, soln.groups)
+        def get_pvars(etype, eidxs):
+            block = soln.data[etype][..., eidxs]
+            return names, self.source.to_pvars(block, soln.groups)
 
-    def soln_op_vpts(self, etype, divisor):
-        meshf = self.mesh.spts[etype]
-
-        shapecls = subclass_where(BaseShape, name=etype)
-        shape = shapecls(len(meshf), self.scfg)
-
-        svpts = shapecls.std_ele(divisor)
-        mesh_op = shape.sbasis.nodal_basis_at(svpts)
-        soln_op = shape.ubasis.nodal_basis_at(svpts)
-
-        vpts = mesh_op @ meshf.reshape(len(meshf), -1)
-        vpts = vpts.reshape(-1, *meshf.shape[1:])
-
-        return soln_op, vpts
-
-    def face_soln_op_vpts(self, etype, fidx, divisor):
-        nspts = len(self.mesh.spts[etype])
-        return face_shape_ops(etype, fidx, divisor, nspts, self.scfg)
+        return get_pvars
 
 
 class AscentCLIPlugin(BaseCLIPlugin):
@@ -130,13 +109,11 @@ class AscentCLIPlugin(BaseCLIPlugin):
             adapter = _CLIAdapter(mesh, soln, acfg, acfgsect)
 
             # See if we need to create a new Ascent renderer
-            key = (soln.config.tostr(), soln.stats.get('data', 'prefix'))
+            key = adapter.source.cache_key
             if mesh is not rmesh or key != rkey:
                 renderer = AscentRenderer(adapter, isrestart=True)
                 rmesh, rkey = mesh, key
 
-            # Augment the data with any fields the plugins require
-            adapter.prepare(renderer.postproc_plugins, renderer.need_grads)
-
             # Perform the rendering
             renderer.render(adapter)
+            del adapter, soln

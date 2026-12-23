@@ -13,7 +13,6 @@ from pyfr.mpiutil import get_comm_rank_root
 from pyfr.plugins.common import region_data
 from pyfr.plugins.postproc import FaceInfo, get_source
 from pyfr.plugins.soln.base import BaseSolnPlugin
-from pyfr.readers.native import group_names
 from pyfr.shapes import BaseShape, apply_op, proj_pts
 from pyfr.subdiv import get_subdiv
 from pyfr.util import (FilePathGen, first, paren_depths,
@@ -179,42 +178,25 @@ class _IntegratorAdapter:
     def cycle(self):
         return self.intg.nacptsteps
 
-    @property
-    def soln(self):
-        return dict(zip(self.intg.system.ele_types, self.intg.soln))
+    def prepare(self, pp_plugins, grads):
+        etypes = self.intg.system.ele_types
+        soln = dict(zip(etypes, self.intg.soln))
+        grad_soln = dict(zip(etypes, self.intg.grad_soln)) if grads else None
 
-    @property
-    def grad_soln(self):
-        return dict(zip(self.intg.system.ele_types, self.intg.grad_soln))
-
-    def block(self, etype, eidxs, grads):
-        # Stack the solution and any gradients as the reader does
-        block = self.soln[etype][..., eidxs]
-        convars = self.source.elementscls.convars(self.mesh.ndims, self.scfg)
-        rownames = list(convars)
         groups = {'grad'} if grads else set()
-        if grads:
-            g = self.grad_soln[etype][..., eidxs].transpose(1, 2, 0, 3)
-            g = g.reshape(len(g), -1, g.shape[-1])
-            block = np.concatenate([block, g], axis=1)
-            rownames += group_names(rownames, self.mesh.ndims, groups)
+        names = self.source.pvar_names(groups=groups)
 
-        names = self.source.pvar_names(rownames, groups)
-        return names, self.source.to_pvars(block, groups)
+        def get_pvars(etype, eidxs):
+            # Stack the solution and any gradients as the reader does
+            block = soln[etype][..., eidxs]
+            if grads:
+                g = grad_soln[etype][..., eidxs].transpose(1, 2, 0, 3)
+                g = g.reshape(len(g), -1, g.shape[-1])
+                block = np.concatenate([block, g], axis=1)
 
-    def soln_op_vpts(self, etype, divisor):
-        eles = self.intg.system.ele_map[etype]
-        shapecls = subclass_where(BaseShape, name=etype)
-        shape = shapecls(eles.nspts, self.scfg)
+            return names, self.source.to_pvars(block, groups)
 
-        svpts = shape.std_ele(divisor)
-        soln_op = shape.ubasis.nodal_basis_at(svpts)
-
-        return soln_op, eles.ploc_at_np(svpts).swapaxes(1, 2)
-
-    def face_soln_op_vpts(self, etype, fidx, divisor):
-        nspts = self.intg.system.ele_map[etype].nspts
-        return face_shape_ops(etype, fidx, divisor, nspts, self.scfg)
+        return get_pvars
 
 
 class _VolumeAscentOutput:
@@ -264,25 +246,33 @@ class _VolumeAscentOutput:
         else:
             return self.cleaner.layouts[key][0][:, snodes]
 
-    def build_blueprint(self, renderer, domid, etype):
-        dom = f'domain_{domid}'
+    def _vis_points(self, etype):
+        renderer = self.renderer
+        spts = renderer.mesh.spts[etype][:, self.rdata[etype]]
+        shapecls = subclass_where(BaseShape, name=etype)
+        shape = shapecls(len(spts), renderer.scfg)
+        svpts = shape.std_ele(renderer.divisor)
 
-        soln_op, xd = renderer.adapter.soln_op_vpts(etype, renderer.divisor)
-        xd = xd[:, self.rdata[etype]]
+        self.soln_ops[etype] = shape.ubasis.nodal_basis_at(svpts)
+        self.plocs[etype] = apply_op(shape.sbasis.nodal_basis_at(svpts), spts)
+
+        return self.plocs[etype]
+
+    def build_blueprint(self, domid, key):
+        renderer = self.renderer
+        dom = f'domain_{domid}'
+        xd = self._vis_points(key)
         nsvpts, neles, _ = xd.shape
 
-        self.soln_ops[etype] = soln_op
-        self.plocs[etype] = xd
+        snodes = get_subdiv(key, renderer.divisor).subnodes
+        conn = self._connectivity(key, snodes, neles, nsvpts)
 
-        snodes = get_subdiv(etype, renderer.divisor).subnodes
-        conn = self._connectivity(etype, snodes, neles, nsvpts)
-
-        renderer._write_domain(dom, self.sname, domid, etype, neles,
-                               self._points(etype, xd), conn)
+        renderer._write_domain(dom, self.sname, domid, key, neles,
+                               self._points(key, xd), conn)
         return dom
 
-    def samples(self, adapter, etype, grads):
-        names, block = adapter.block(etype, self.rdata[etype], grads)
+    def samples(self, get_pvars, etype):
+        names, block = get_pvars(etype, self.rdata[etype])
 
         # Interpolate the primitives to the subdiv points
         samples = apply_op(self.soln_ops[etype], block)
@@ -342,8 +332,9 @@ class _BoundaryAscentOutput(_VolumeAscentOutput):
         self.patches = patches = defaultdict(list)
         if conn is not None:
             for etype, fidx, eidxs in conn.items():
-                itype, mop, sop, svpts = renderer.adapter.face_soln_op_vpts(
-                    etype, fidx, renderer.divisor
+                nspts = len(renderer.mesh.spts[etype])
+                itype, mop, sop, svpts = face_shape_ops(
+                    etype, fidx, renderer.divisor, nspts, renderer.scfg
                 )
                 patches[itype].append((eidxs, etype, mop, sop, fidx, svpts))
 
@@ -369,32 +360,20 @@ class _BoundaryAscentOutput(_VolumeAscentOutput):
     def domain_keys(self):
         return list(self.patches)
 
-    def build_blueprint(self, renderer, domid, itype):
-        dom = f'domain_{domid}'
-        spts = renderer.mesh.spts
+    def _vis_points(self, itype):
+        spts = self.renderer.mesh.spts
 
         # Per-patch face coords concatenated to (nsvpts, neles, ndim)
-        xparts = []
-        for eidxs, etype, mop, _, _, _ in self.patches[itype]:
-            sp = spts[etype][:, eidxs]
-            vp = (mop @ sp.reshape(len(sp), -1)).reshape(-1, *sp.shape[1:])
-            xparts.append(vp)
+        xparts = [apply_op(mop, spts[etype][:, eidxs])
+                  for eidxs, etype, mop, *_ in self.patches[itype]]
 
-        xd = np.concatenate(xparts, axis=1)
-        nsvpts, neles, _ = xd.shape
+        return np.concatenate(xparts, axis=1)
 
-        snodes = get_subdiv(itype, renderer.divisor).subnodes
-        conn = self._connectivity(itype, snodes, neles, nsvpts)
-
-        renderer._write_domain(dom, self.sname, domid, itype, neles,
-                               self._points(itype, xd), conn)
-        return dom
-
-    def samples(self, adapter, itype, grads):
+    def samples(self, get_pvars, itype):
         spts, curved = self.renderer.mesh.spts, self.renderer.mesh.spts_curved
 
         for eidxs, etype, mop, sop, fidx, svpts in self.patches[itype]:
-            names, block = adapter.block(etype, eidxs, grads)
+            names, block = get_pvars(etype, eidxs)
 
             # Interpolate the primitives to the face visualisation points
             samples = apply_op(sop, block)
@@ -415,7 +394,6 @@ class AscentRenderer:
     def __init__(self, adapter, isrestart):
         comm, _, _ = get_comm_rank_root()
 
-        self.adapter = adapter
         self.mesh = adapter.mesh
         self.acfg = acfg = adapter.acfg
         self.cfgsect = cfgsect = adapter.cfgsect
@@ -464,8 +442,8 @@ class AscentRenderer:
         self._source_fields = defaultdict(set)
         self._fields_write = set()
         self._fields_read = set()
-        self._init_fields()
-        self._init_postproc()
+        self._init_fields(adapter.source)
+        self._init_postproc(adapter.source, adapter.ppcfg)
         self._init_scenes()
         self._init_pipelines()
 
@@ -474,7 +452,7 @@ class AscentRenderer:
             raise AscentError(f'Fields used but not defined: {missing}')
 
         # Gradient pre-processing
-        self._init_gradients()
+        self._init_gradients(adapter.has_grads)
 
         # Generate a Conduit node for the mesh
         self.mesh_n = ConduitNode(self.conduit)
@@ -487,7 +465,7 @@ class AscentRenderer:
         # Build the Conduit blueprint mesh for the regions
         self.dinfo = {}
         for i, (src, key) in enumerate(self.domains):
-            dom = src.build_blueprint(self, doff + i, key)
+            dom = src.build_blueprint(doff + i, key)
             self.dinfo[src.sname, key] = dom
 
         # Initialise Ascent and open an instance
@@ -599,9 +577,8 @@ class AscentRenderer:
         self._fields_write.add(fname)
         self._source_fields[sname].add(field)
 
-    def _init_fields(self):
-        ecls = self.adapter.source.elementscls
-        fexprs = FieldExprs(ecls, self.mesh.ndims, self.scfg)
+    def _init_fields(self, dsrc):
+        fexprs = FieldExprs(dsrc.elementscls, self.mesh.ndims, self.scfg)
 
         for k in self.acfg.items(self.cfgsect, prefix='field-'):
             field = k.removeprefix('field-')
@@ -618,7 +595,7 @@ class AscentRenderer:
         names = {v for _, _, ev in self._exprs for v in ev.vars}
         self._state = fexprs.state_fields(names)
 
-    def _init_postproc(self):
+    def _init_postproc(self, dsrc, ppcfg):
         # Parse postproc-{name} = <sources>; one plugin list per source
         groups = {sname: [] for sname in self.sources}
         for k in self.acfg.items(self.cfgsect, prefix='postproc-'):
@@ -632,7 +609,6 @@ class AscentRenderer:
 
         # Build a post-processing pipeline for each source
         self._pipelines = {}
-        dsrc, ppcfg = self.adapter.source, self.adapter.ppcfg
         for sname, names in groups.items():
             kind = self.sources[sname].kind
             pipe = dsrc.pipeline(names, kind, ppcfg)
@@ -649,7 +625,7 @@ class AscentRenderer:
     def need_grads(self):
         return self._need_grads
 
-    def _init_gradients(self):
+    def _init_gradients(self, has_grads):
         # First, see what gradient terms are used by expressions
         comps = [c for _, cs, _ in self._exprs for c in cs]
         egrads = any(re.search(r'\bgrad_.+?_[xyz]\b', c) for c in comps)
@@ -658,7 +634,7 @@ class AscentRenderer:
         ppgrads = any(pipe.needs_grads for pipe in self._pipelines.values())
 
         self._need_grads = egrads or ppgrads
-        if self._need_grads and not self.adapter.has_grads:
+        if self._need_grads and not has_grads:
             raise AscentError('Gradients required but not available')
 
     def _init_pipelines(self):
@@ -740,7 +716,10 @@ class AscentRenderer:
         tcurr = adapter.tcurr
         cycle = adapter.cycle
 
-        # out[sname] = {key: [(field, arr)]} for per-source publish
+        # Augment the data with any fields the plugins require
+        get_pvars = adapter.prepare(self.postproc_plugins, self.need_grads)
+
+        # Group the fields by source and domain for publication
         out = defaultdict(dict)
 
         # Iterate over each (source, key) pair in our blueprint
@@ -752,9 +731,9 @@ class AscentRenderer:
             source = self.sources[sname]
             pipe = self._pipelines[sname]
 
-            # Run each patch, merge by field across patches
+            # Assemble each field in the same patch order as the mesh
             merged = defaultdict(list)
-            for args in source.samples(adapter, key, self._need_grads):
+            for args in source.samples(get_pvars, key):
                 # Run the postproc plugins for this source/key
                 data = pipe(*args)
 

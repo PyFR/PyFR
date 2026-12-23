@@ -25,6 +25,10 @@ class BaseDataSource:
         self.stats = stats
         self.ndims = ndims
 
+    @property
+    def cache_key(self):
+        return self.prefix, self.cfg.tostr()
+
     @cached_property
     def elementscls(self):
         return get_elementscls(self.cfg)
@@ -85,7 +89,7 @@ class SolnDataSource(BaseDataSource):
     prefix = 'soln'
     adapters = {'volume': PostProcData, 'boundary': BoundaryPostProcData}
 
-    def pvar_names(self, rownames, groups):
+    def pvar_names(self, rownames=None, groups=()):
         privars = self.elementscls.privars(self.ndims, self.cfg)
 
         return privars + group_names(privars, self.ndims, groups)

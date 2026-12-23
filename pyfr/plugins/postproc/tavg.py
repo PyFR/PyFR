@@ -169,12 +169,18 @@ class TavgDataSource(BaseDataSource):
                 'boundary': TavgBoundaryPostProcData}
     plugins = {'stats': StatsFinalisePostProc}
 
+    @property
+    def cfgsect(self):
+        return self.stats.get('tavg', 'cfg-section')
+
+    @property
+    def cache_key(self):
+        return (*super().cache_key, self.cfgsect)
+
     @cached_property
     def texprs(self):
-        cfgsect = self.stats.get('tavg', 'cfg-section')
-
         # Re-derive the expression lists from the stored configuration
-        return tavg_exprs(self.cfg, cfgsect, self.ndims, self.elementscls)
+        return tavg_exprs(self.cfg, self.cfgsect, self.ndims, self.elementscls)
 
     def pvar_names(self, rownames, groups):
         return list(rownames)
