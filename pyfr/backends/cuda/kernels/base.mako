@@ -92,6 +92,12 @@ __device__ void atomic_sum_fpdtype(fpdtype_t* addr, fpdtype_t val)
     atomicAdd(addr, val);
 }
 
+<% uixdtype = 'unsigned int' if pyfr.npdtype_to_ctype(ixdtype) == 'int' else 'uint64_t' %>
+__device__ static inline ixdtype_t atomic_add_ixdtype(ixdtype_t* addr, ixdtype_t val)
+{
+    return (ixdtype_t) atomicAdd((${uixdtype}*) addr, (${uixdtype}) val);
+}
+
 // Global thread position
 #define PYFR_GLOBAL_ID_X (ixdtype_t(blockIdx.x)*blockDim.x + threadIdx.x)
 #define PYFR_GLOBAL_ID_Y (blockIdx.y*blockDim.y + threadIdx.y)

@@ -8,9 +8,9 @@ from pyfr.backends.base.generator.lanes import RowLanes, make_lanemodel
 from pyfr.backends.base.mathfns import MathFnLowering
 from pyfr.dsl.ad import ADLowering
 from pyfr.dsl.codegen import BaseCodeGenerator
-from pyfr.dsl.nodes import (C_FUNCS, Assign, Binary, Call, DSLCall, DSLVar,
-                            ExprStmt, Index, Int, Program, Region, Unary, Var,
-                            VarDecl, walk_ast)
+from pyfr.dsl.nodes import (C_FUNCS, Assign, Binary, Call, DoWhile, DSLCall,
+                            DSLVar, ExprStmt, For, If, Index, Int, Program,
+                            Region, Unary, Var, VarDecl, While, walk_ast)
 from pyfr.dsl.rewriter import (FloatSuffixer, Rewriter, parse_expr,
                                parse_program, rename_vars)
 from pyfr.dsl.types import Environment
@@ -60,7 +60,7 @@ class BaseKernelGenerator:
     }
 
     # Lowerings for the @-intrinsics produced by the dereference rules
-    _xidx = None
+    _xidx = _xitem = None
     _aosoa = None
     _bcast = None
     _tile = None
@@ -155,6 +155,9 @@ class BaseKernelGenerator:
         # Parse and sort our argument list
         sargs = [Arg(k, v) for k, v in sorted(args.items())]
 
+        # Note the lists the kernel names
+        self._parse_lists(sargs)
+
         # Lanes assigned to each item of the iteration range
         self.lanemodel = make_lanemodel(self, coop)
 
@@ -170,6 +173,13 @@ class BaseKernelGenerator:
 
         # Keep the arguments staged by the block, which the body may not name
         used |= self.lanemodel.staged
+
+        # Retain the list arguments, rejecting any use outside of an append
+        lists = {v.name for v in sargs if v.islist}
+        if used & lists:
+            raise ValueError('List arguments may not be referenced')
+        else:
+            used |= lists
 
         # Note the region kinds present in the body
         kinds = {n.kind for n in nodes if isinstance(n, Region)}
@@ -222,7 +232,65 @@ class BaseKernelGenerator:
         ast = DotLowering(self, args).visit(ast)
 
         # Lower the lane intrinsics, barriers and reductions of the body
-        return self.lanemodel.lower(ast, env)
+        ast = self.lanemodel.lower(ast, env)
+
+        # Lower the appends of the body to its lists
+        return self._lower_appends(ast)
+
+    def _parse_lists(self, sargs):
+        lists = [v for v in sargs if v.islist]
+        visits = [f'{v.name}_v' for v in lists if v.intent == 'in']
+
+        # Whether the kernel visits the items named by a list
+        self.islist = bool(visits)
+
+        # Validation
+        if lists and self.ndim != 1:
+            raise ValueError('List arguments require a 1D kernel')
+        if self.islist and len(lists) > 1:
+            raise ValueError('List kernels take a single list argument')
+
+        # List whose items the kernel visits and those it appends to
+        self.listname = visits[0] if visits else None
+        self.outlists = {v.name for v in lists if v.intent == 'out'}
+
+    def _lower_appends(self, ast):
+        appended = set()
+
+        def lower(node, looped=False):
+            match node:
+                case ExprStmt(DSLCall('append_idx_if', [Var(name), cond])):
+                    # Check each item is appended to a list at most once
+                    if name not in self.outlists:
+                        raise ValueError(f'{name!r} is not an out list')
+                    elif looped:
+                        raise ValueError('Appends can not be inside a loop')
+                    elif name in appended:
+                        raise ValueError(f'List {name!r} is appended to twice')
+                    else:
+                        appended.add(name)
+
+                    return self._list_append_stmt(name, cond, node.comments)
+                case For() | While() | DoWhile():
+                    return node.map(lambda n: lower(n, True))
+                case _:
+                    return node.map(lambda n: lower(n, looped))
+
+        return lower(ast)
+
+    def _list_append_put(self, name):
+        # Store the item in the next free slot of the list
+        lst = Var(f'{name}_v')
+        slot = Call(Var('atomic_add_ixdtype'), [lst, Int(1)])
+        dst = Index(lst, Binary('+', Int(1), slot))
+
+        return ExprStmt(Assign(dst, parse_expr(self._xitem)))
+
+    def _list_append_stmt(self, name, cond, comments):
+        held = self.lanemodel.owner(cond)
+
+        # Have one lane of those holding the item append it
+        return If(held, self._list_append_put(name), comments=comments)
 
     def _validate_args(self, vargs):
         # Validate 2D argument constraints
@@ -233,6 +301,13 @@ class BaseKernelGenerator:
                 raise ValueError('2D kernels do not support MPI matrices')
             if any(v.istiled for v in vargs):
                 raise ValueError('2D kernels do not support tiled matrices')
+
+        # Validate list kernel argument constraints
+        if self.islist and self.lanemodel.coop:
+            raise ValueError('List kernels can not be cooperative')
+        if self.islist and any(v.ismpi or v.isreduce for v in vargs):
+            raise ValueError('List kernels do not support MPI or reduce '
+                             'arguments')
 
         # Validate the argument constraints of our lanes
         self.lanemodel.validate_args(vargs)
@@ -280,7 +355,7 @@ class BaseKernelGenerator:
     @property
     def meta(self):
         # Metadata with which the provider builds and launches the kernel
-        return {'regions': self.regions}
+        return {'regions': self.regions, 'list': self.islist}
 
     def tiling(self, arg):
         # Find the tile shape of the argument and its extents in whole tiles

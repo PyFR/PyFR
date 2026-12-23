@@ -90,8 +90,8 @@ A directly invocable pointwise kernel is declared with
 Each argument specification has the form
 ``[intent] [attribute] [reduce(op)] data-type[dimensions]``.  The
 supported intents are ``in``, ``inout``, and ``out``.  Attributes
-include ``broadcast``, ``broadcast-row``, ``broadcast-col``, ``mpi``,
-``scalar``, ``tiled``, and ``view``.  Reductions support ``min``,
+include ``broadcast``, ``broadcast-row``, ``broadcast-col``, ``list``,
+``mpi``, ``scalar``, ``tiled``, and ``view``.  Reductions support ``min``,
 ``max``, and ``sum``.  The implementation in
 :mod:`pyfr.backends.base.generator` defines the exact constraints.
 
@@ -354,6 +354,39 @@ or the :class:`~pyfr.backends.base.generator.lanes.StagedRowLanes` of
 the GPU backends, which size the group, hoist the shared declarations
 and lower the lane intrinsics, loads and reductions; the kernel
 generators render what the lanes supply.
+
+Lists
+^^^^^
+
+A one dimensional kernel may record the items it picks out at run time
+in a *list*, whose items later kernels may then visit alone: an
+``ixdtype_t`` matrix of one row and ``n + 1`` columns for a range of
+``n`` items, holding the number of items listed and then their indices
+in no particular order.  The ``zero`` kernel empties it.  With Metal
+the number of items listed must be less than 2^31.
+
+A kernel taking an ``out list ixdtype_t`` argument appends the index of
+its item through ``@append_idx_if(lst, cond);`` when ``cond`` holds.  A
+body may name a list in a single ``@append_idx_if``, outside of any
+loop, and in a cooperative kernel ``cond`` must be common to the lanes
+of the item:
+
+.. code-block:: none
+
+    <%pyfr:kernel name='kernel_name' ndim='1'
+                  lst='out list ixdtype_t'
+                  u='in fpdtype_t[${str(npts)}][${str(nvars)}]'>
+        fpdtype_t umin = ${fpdtype_max};
+        for (int i = 0; i < ${npts}; i++)
+            umin = fmin(umin, u[i][0]);
+
+        @append_idx_if(lst, umin < 0);
+    </%pyfr:kernel>
+
+A kernel taking an ``in list ixdtype_t`` argument visits the items of
+that list, its ``dims`` and its body being those of a kernel over the
+range.  It takes no other list, MPI or reduction arguments and can not
+be cooperative.
 
 PyFR-Mako Macros
 ----------------

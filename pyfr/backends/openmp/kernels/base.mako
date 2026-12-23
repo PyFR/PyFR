@@ -40,6 +40,14 @@ static inline float bf16_to_f32(bf16 b)
 #define atomic_max_fpdtype(addr, val) _Pragma("omp atomic compare") if ((val) > *(addr)) { *(addr) = (val); }
 #define atomic_sum_fpdtype(addr, val) _Pragma("omp atomic update") *(addr) += (val)
 
+static inline ixdtype_t atomic_add_ixdtype(ixdtype_t *addr, ixdtype_t val)
+{
+    ixdtype_t old;
+    #pragma omp atomic capture
+    { old = *addr; *addr += val; }
+    return old;
+}
+
 
 // Thread/block helpers (no-op for OpenMP)
 #define PYFR_BLOCK_ID 0

@@ -56,6 +56,12 @@ void atomic_sum_fpdtype(${aspace} fpdtype_t *addr, fpdtype_t val)
     } while (o != e);
 }
 % endfor
+% if pyfr.npdtype_to_ctype(ixdtype) == 'int':
+#define atomic_add_ixdtype(addr, val) atomic_add((volatile __global int *) (addr), val)
+% else:
+#pragma OPENCL EXTENSION cl_khr_int64_base_atomics : enable
+#define atomic_add_ixdtype(addr, val) atom_add((volatile __global long *) (addr), val)
+% endif
 
 #pragma OPENCL EXTENSION cl_khr_fp16 : enable
 

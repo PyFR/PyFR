@@ -2,7 +2,8 @@ from math import prod
 
 from pyfr.backends.base.generator import BaseKernelGenerator, CCodeGenerator
 from pyfr.backends.openmp.simd import NotVectorisable, SIMDLowering
-from pyfr.dsl.nodes import Binary, DSLVar, Index, Int, Program, Var, VarDecl
+from pyfr.dsl.nodes import (ArrayInit, Assign, Binary, DSLVar, ExprStmt, If,
+                            Index, Int, Program, Var, VarDecl)
 
 
 class OpenMPCodeGenerator(CCodeGenerator):
@@ -19,6 +20,7 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
 
     # Lowerings for the @-intrinsics produced by the dereference rules
     _xidx = '_xi + _xj'
+    _xitem = '_ib*BLK_SZ + _xi + _xj'
     _aosoa = '(_xi / @soasz*@nv + @v)*@soasz + _xj'
     _bcast = '@c % @ld + (@c / @ld)*@ld*@r'
     _tilein = ('(@r / @tr)*(@pc / @tc)*@tr*@tc'
@@ -84,6 +86,13 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                     return node
 
         return stage(ast)
+
+    def _list_append_stmt(self, name, cond, comments):
+        # Flag the item of the lane in the staging array of the list
+        flag = Index(Var(f'_rv_{name}'), DSLVar('xidx'))
+        held = Binary('!=', self.lanemodel.owner(cond), Int(0))
+
+        return ExprStmt(Assign(flag, held), comments=comments)
 
     def _render_reduce(self, va, body):
         decl, locs = self._reduce_locals(va.name, prod(va.cdims), va.ncdim)
@@ -167,6 +176,16 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                 dst, src = Index(gv, Index(vix, ix)), Index(rv, ix)
                 atoms.append(self._atomic_stmt(va.reduceop, dst, src))
 
+        for va in self.vectargs:
+            if va.islist:
+                # Declare the cleared staging array fpdtype_t _rv_name[BLK_SZ]
+                rv, zero = Var(f'_rv_{va.name}'), ArrayInit([Int(0)])
+                sizes = [Var('BLK_SZ')]
+                decls.append(VarDecl('fpdtype_t', rv.name, sizes, zero))
+
+                # Append the item of the lane if _rv_name[ix] is set
+                atoms.append(If(Index(rv, ix), self._list_append_put(va.name)))
+
         dstr = self._generate(Program(decls))
         astr = self._generate(Program(atoms))
         return dstr, astr
@@ -183,6 +202,32 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
         return '\n'.join(lines)
 
     def render(self):
+        return self._render_list() if self.islist else self._render_blocks()
+
+    def _render_list(self):
+        kargdefn, kargassn = self._render_args('args')
+
+        return f'''
+            {self.helpers}
+            struct {self.name}_kargs {{ {kargdefn}; }};
+            void {self.name}(const struct {self.name}_kargs *args)
+            {{
+                const ixdtype_t *_lst = args->{self.listname};
+                const ixdtype_t _qn = _lst[0];
+                const int64_t _disp_mask = 0;
+
+                #pragma omp parallel for {self.backend.schedule}
+                for (ixdtype_t _qj = 0; _qj < _qn; _qj++)
+                {{
+                    const ixdtype_t _x = _lst[1 + _qj], _ib = _x / BLK_SZ;
+                    const int _xj = _x % {self.soasz}, _xi = _x % BLK_SZ - _xj;
+                    {kargassn};
+                    {self._lane_decls()}
+                    {self.body}
+                }}
+            }}'''
+
+    def _render_blocks(self):
         kargdefn, kargassn = self._render_args('args')
         rdecls, rflush = self._render_staging()
         kdecls, kflush = self._render_bcast_reduce()
@@ -206,8 +251,7 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                 for (int _xj = 0; _xj < _xjn; _xj++)
                 {{
                     {body}
-                }}
-                {rflush}'''
+                }}'''
 
         def groups(bound, nxj):
             # Walk the SoA groups of a block, row by row for a 2D kernel
@@ -216,6 +260,7 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
                 {{
                     const int _xjn = {nxj};
                     {body}
+                    {rflush}
                 }}'''
             if self.ndim == 2:
                 return f'''
@@ -266,7 +311,7 @@ class OpenMPKernelGenerator(BaseKernelGenerator):
         return False
 
     def needs_blocksz(self, arg):
-        if arg.isview or arg.istiled or arg.ismpi:
+        if arg.isview or arg.islist or arg.istiled or arg.ismpi:
             return False
         # 2D broadcast vector
         elif self.ndim == 1:

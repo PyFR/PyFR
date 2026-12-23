@@ -227,6 +227,9 @@ class GroupIndexing:
     def if_active(self, stmt):
         return stmt
 
+    def holds(self, cond):
+        return cond
+
 
 class GroupsIndexing(GroupIndexing):
     def __init__(self, gen, size, groups):
@@ -276,6 +279,9 @@ class GroupsIndexing(GroupIndexing):
         guarded = replace(stmt, comments=())
 
         return If(Var('_active'), guarded, comments=stmt.comments)
+
+    def holds(self, cond):
+        return Binary('&&', Var('_active'), cond)
 
 
 class LaneLowering(Transformer):
@@ -369,6 +375,9 @@ class BaseLaneModel:
 
     def check_storage(self, ast):
         return ast
+
+    def owner(self, cond):
+        return cond
 
 
 class SingleLane(BaseLaneModel):
@@ -575,6 +584,12 @@ class LaneGroup(BaseLaneModel):
         cls = GroupsIndexing if self.groups > 1 else GroupIndexing
 
         return cls(self.gen, self.size, self.groups)
+
+    def owner(self, cond):
+        first = Binary('==', self._lane_subs()['lidx'], Int(0))
+
+        # Have the first lane of a lane-group act for the item it holds
+        return self.indexing.holds(Binary('&&', first, cond))
 
     def _check_barriers(self, ast):
         conds = [n for n in walk_ast(ast) if isinstance(n, If)]

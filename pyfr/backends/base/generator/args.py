@@ -8,7 +8,9 @@ class Arg:
         specptn = r'''
             (?:(in|inout|out)\s+)?                            # Intent
             (?:((?:broadcast-col\s+)?view(?:\(\d+\))?|        # Attrs
-                broadcast(?:-row|-col)?|mpi|scalar|tiled(?:\s+view)?)\s+)?
+                broadcast(?:-row|-col)?|
+                list|mpi|scalar|
+                tiled(?:\s+view)?)\s+)?
             (?:reduce\((min|max|sum)\)\s+)?                   # Reduction
             ([A-Za-z_]\w*)                                    # Data type
             ((?:\[\d+\]){0,2})                                # Dimensions
@@ -46,6 +48,7 @@ class Arg:
         self.isbroadcast = self.attrs == 'broadcast'
         self.isbroadcastr = self.attrs == 'broadcast-row'
         self.isbroadcastc = 'broadcast-col' in self.attrs
+        self.islist = self.attrs == 'list'
         self.ismpi = self.attrs == 'mpi'
         self.istiled = 'tiled' in self.attrs
         self.isview = 'view' in self.attrs
@@ -77,3 +80,7 @@ class Arg:
             raise ValueError('Broadcast reductions must be vectors')
         if self.isscalar and self.dtype not in ('fpdtype_t', 'ixdtype_t'):
             raise ValueError('Scalar arguments must be fpdtype_t or ixdtype_t')
+        if self.islist and self.intent == 'inout':
+            raise ValueError('List arguments must be of intent in or out')
+        if self.islist and (self.dtype != 'ixdtype_t' or self.ncdim):
+            raise ValueError('List arguments must be scalar ixdtype_t')

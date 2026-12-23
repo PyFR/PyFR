@@ -161,11 +161,16 @@ class OpenMPGraph(base.Graph):
         self.kins[len(self.klist)].append(kra)
 
     def _group_splits(self, kerns, kranges):
+        # Require kernels which run over blocks, unlike those over a list
+        idxs = [j for k in kerns for j in kranges[k]]
+        if any(self.klist[j].nblocks is None for j in idxs):
+            raise RuntimeError('Graph group kernels must run over blocks')
+
         # Require a kernel which runs over every block of the group
         if all(k.compound for k in kerns):
             raise RuntimeError('Graph group needs a kernel which is not split')
 
-        nblocks = self._get_nblocks([ix for k in kerns for ix in kranges[k]])
+        nblocks = self._get_nblocks(idxs)
         blocksz = self.backend.csubsz
         gkerns, splits = {}, set()
 

@@ -154,7 +154,8 @@ class OpenMPPointwiseKernelProvider(OpenMPKernelProvider,
 
     def _instantiate_kernel(self, dims, fun, args, meta):
         # Set the number of blocks
-        fun.set_nblocks(-(-dims[-1] // self.backend.csubsz))
+        if not meta['list']:
+            fun.set_nblocks(-(-dims[-1] // self.backend.csubsz))
 
         # Set the iteration dimensions
         fun.set_args(*dims)

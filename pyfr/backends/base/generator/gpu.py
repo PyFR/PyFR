@@ -32,7 +32,7 @@ class BaseGPUKernelGenerator(BaseKernelGenerator):
     max_lanes = 256
 
     # Lowerings for the @-intrinsics produced by the dereference rules
-    _xidx = '_x'
+    _xidx = _xitem = '_x'
     _aosoa = '(_x / @soasz*@nv + @v)*@soasz + _x % @soasz'
     _bcast = '@c'
     _tileoff = ('(@r / @tr)*(@pc / @tc)*@tr*@tc'
@@ -205,6 +205,11 @@ class BaseGPUKernelGenerator(BaseKernelGenerator):
         if self.lanemodel.coop:
             idx = self.lanemodel.indexing
             pro, loop, item = idx.prologue, '', idx.item
+        # Have each lane take an entry of the list
+        elif self.islist:
+            pro = f'ixdtype_t _qj = {self._gid};'
+            loop = f'if (_qj < {self.listname}[0])'
+            item = f'ixdtype_t _x = {self.listname}[1 + _qj];'
         # Have each lane take an item of the range
         elif self.ndim == 1:
             pro, item = f'ixdtype_t _x = {self._gid};', ''

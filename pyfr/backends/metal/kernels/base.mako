@@ -43,6 +43,12 @@ inline void atomic_sum_fpdtype(${aspace} fpdtype_t* addr, fpdtype_t val)
         memory_order_relaxed, memory_order_relaxed));
 }
 % endfor
+inline ixdtype_t atomic_add_ixdtype(device ixdtype_t* addr, ixdtype_t val)
+{
+    // Update the low 32 bits of the entry, as lists hold under 2^31 items
+    return atomic_fetch_add_explicit((device atomic_int*) addr, (int) val,
+                                     memory_order_relaxed);
+}
 
 
 // Vector loads

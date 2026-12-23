@@ -24,6 +24,12 @@ __device__ void atomic_sum_fpdtype(fpdtype_t* addr, fpdtype_t val)
     atomicAdd(addr, val);
 }
 
+<% uixdtype = 'unsigned int' if pyfr.npdtype_to_ctype(ixdtype) == 'int' else 'uint64_t' %>
+__device__ static inline ixdtype_t atomic_add_ixdtype(ixdtype_t* addr, ixdtype_t val)
+{
+    return (ixdtype_t) atomicAdd((${uixdtype}*) addr, (${uixdtype}) val);
+}
+
 struct bf16 {
     unsigned short bits;
     __device__ bf16() {}
