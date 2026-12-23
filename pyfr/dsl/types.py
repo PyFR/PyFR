@@ -21,7 +21,8 @@ INT_TYPES = {t.name: t for t in [
     Type('int', 'int', 3), Type('int32_t', 'int', 3),
     Type('uint32_t', 'int', 3), Type('int64_t', 'int', 4),
     Type('uint64_t', 'int', 4), Type('ssize_t', 'int', 4),
-    Type('size_t', 'int', 4), Type('ixdtype_t', 'int', 5)
+    Type('size_t', 'int', 4), Type('fpdtype_uint_t', 'int', 4),
+    Type('ixdtype_t', 'int', 5)
 ]}
 
 # Floating point types by conversion rank, with the DSL's own type widest

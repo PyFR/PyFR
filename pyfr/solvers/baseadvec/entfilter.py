@@ -23,6 +23,7 @@ class EntropyFilter(BaseShockCapturing):
 
         # Register pointwise kernel templates
         kprefix = f'pyfr.solvers.{system.ef_solver}.kernels'
+        backend.pointwise.register(f'{kprefix}.entropycheck')
         backend.pointwise.register(f'{kprefix}.entropyfilter')
 
         # Owned extents for the entropy-filter buffers (self-committed)
@@ -59,6 +60,10 @@ class EntropyFilter(BaseShockCapturing):
         ef_filter = be.matrix((1, neles), extent=self._ef_ext, tags={'align'},
                               initval=ef_init)
 
+        # Allocate the list of elements needing filtering
+        filt_list = be.matrix((1, neles + 1), extent=self._ef_ext,
+                              dtype=be.ixdtype)
+
         # Set us as the shock capturing scheme
         eles.set_shock_capturing(self)
 
@@ -78,13 +83,16 @@ class EntropyFilter(BaseShockCapturing):
         # Register kernel factories on elements
         def make_ef_kern(update):
             def kern(uin):
-                return be.kernel(
-                    'entropyfilter', tplargs=eftplargs, dims=[eles.neles],
-                    u=eles.scal_upts[uin], uf=eles._scal_fpts,
-                    entmin_int=entmin, ef_filter=ef_filter, vdm=vdm_ef,
-                    invvdm=invvdm, m0=m0, mean_wts=eles.mean_wts,
-                    update=int(update), defs=eles.defs
+                kargs = dict(
+                    tplargs=eftplargs, dims=[neles], u=eles.scal_upts[uin],
+                    uf=eles._scal_fpts, entmin_int=entmin, ef_filter=ef_filter,
+                    filt_list=filt_list, update=int(update), defs=eles.defs
                 )
+                clear = be.kernel('zero', filt_list)
+                check = be.kernel('entropycheck', **kargs)
+                filt = be.kernel('entropyfilter', vdm=vdm_ef, invvdm=invvdm,
+                                 m0=m0, mean_wts=eles.mean_wts, **kargs)
+                return be.ordered_meta_kernel([clear, check, filt])
 
             return kern
 
@@ -97,7 +105,8 @@ class EntropyFilter(BaseShockCapturing):
         if form == 'linearised':
             return None, None, None
         elif form == 'nonlinear':
-            invvdm = be.const_matrix(eles.shape.ubasis.invvdm.T)
+            midx = np.argsort(eles.shape.ubasis.order_degrees, kind='stable')
+            invvdm = be.const_matrix(eles.shape.ubasis.invvdm.T[midx])
             vdm = eles.shape.ubasis.vdm.T
 
             if eles.shape.fpts_in_upts:
@@ -107,7 +116,7 @@ class EntropyFilter(BaseShockCapturing):
                 vdm = np.vstack([vdm, vdmf])
                 m0 = be.const_matrix(eles.shape.m0)
 
-            return invvdm, be.const_matrix(vdm), m0
+            return invvdm, be.const_matrix(vdm[:, midx]), m0
         else:
             raise ValueError('Invalid entropy filter formulation.')
 
@@ -115,6 +124,7 @@ class EntropyFilter(BaseShockCapturing):
         fpts_in_upts = eles.shape.fpts_in_upts
         nefpts = eles.nupts if fpts_in_upts else eles.nupts + eles.nfpts
         ub = eles.shape.ubasis
+        degoffs = np.cumsum([0, *np.bincount(ub.order_degrees)]).tolist()
 
         # Floor the bounded quantities at this fraction of their element means
         eps = self._be.fpdtype_eps
@@ -134,9 +144,9 @@ class EntropyFilter(BaseShockCapturing):
             'fpts_in_upts': fpts_in_upts, 'fpts_map': fpts_map,
             'eps': eps,
             'e_tol': cfg.getfloat('solver-entropy-filter', 'e-tol', 1e-6),
-            'niters': cfg.getfloat('solver-entropy-filter', 'niters', 8),
+            'niters': cfg.getint('solver-entropy-filter', 'niters', 8),
             'linearise': form == 'linearised',
-            'ubdegs': ub.order_degrees,
+            'degoffs': degoffs,
         }
 
     def _setup_interfaces(self, system):

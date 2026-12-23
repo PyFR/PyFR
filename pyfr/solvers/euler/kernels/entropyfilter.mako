@@ -7,36 +7,43 @@
     limits = [('d', f'{eps}*davg'), ('p', f'{eps}*pavg'), ('e', 'entmin')]
 %>
 
-<%pyfr:macro name='get_minima' params='u, uf, dmin, pmin, emin'>
-    fpdtype_t d, p, e;
-    fpdtype_t ui[${nvars}];
-
-    dmin = ${fpdtype_max}; pmin = ${fpdtype_max}; emin = ${fpdtype_max};
-
-    for (int i = 0; i < ${nupts}; i++)
+<%pyfr:macro name='get_mean' params='u, mean_wts, uavg'>
+    for (int vidx = @lidx; vidx < ${nvars}; vidx += @lsz)
     {
-    % for j in range(nvars):
-        ui[${j}] = u[i][${j}];
-    % endfor
+        fpdtype_t tmp = 0.0;
 
-        ${pyfr.expand('compute_entropy', 'ui', 'd', 'p', 'e')};
-        dmin = fmin(dmin, d); pmin = fmin(pmin, p); emin = fmin(emin, e);
+        for (int k = 0; k < ${nupts}; k++)
+            tmp += mean_wts[k]*u[k][vidx];
+
+        uavg[vidx] = tmp;
     }
-
-    % if not fpts_in_upts:
-    for (int fidx = 0; fidx < ${nfpts}; fidx++)
-    {
-        % for vidx in range(nvars):
-        ui[${vidx}] = uf[fidx][${vidx}];
-        % endfor
-
-        ${pyfr.expand('compute_entropy', 'ui', 'd', 'p', 'e')};
-        dmin = fmin(dmin, d); pmin = fmin(pmin, p); emin = fmin(emin, e);
-    }
-    % endif
 </%pyfr:macro>
 
-<%pyfr:macro name='apply_filter_full' params='umodes, vdm, uf, f'>
+<%pyfr:macro name='transform' params='mat, u'>
+    // Stage the rows a lane computes until every lane has read its input
+    fpdtype_t ul[(${nupts} + @lsz - 1) / @lsz][${nvars}];
+
+    for (int uidx = @lidx; uidx < ${nupts}; uidx += @lsz)
+    {
+        fpdtype_t ui[${nvars}] = @dot(mat[uidx], u);
+
+    % for vidx in range(nvars):
+        ul[uidx / @lsz][${vidx}] = ui[${vidx}];
+    % endfor
+    }
+    @sync();
+
+    for (int uidx = @lidx; uidx < ${nupts}; uidx += @lsz)
+    {
+    % for vidx in range(nvars):
+        u[uidx][${vidx}] = ul[uidx / @lsz][${vidx}];
+    % endfor
+    }
+    @sync();
+</%pyfr:macro>
+
+<%pyfr:macro name='apply_filter_full' params='umodes, vdm, f'>
+<% kdeg = ' + '.join(f'(k >= {o})' for o in degoffs[1:-1]) %>
     // Precompute filter factors per basis degree
     fpdtype_t ffac[${order + 1}];
     fpdtype_t v = ffac[0] = 1.0;
@@ -47,22 +54,19 @@
     v *= f;
 % endfor
 
-    // Compute filtered solution
-    for (int uidx = 0; uidx < ${nupts}; uidx++)
+    // Group terms by basis order
+    for (int k = @lidx; k < ${nupts}; k += @lsz)
     {
-        for (int vidx = 0; vidx < ${nvars}; vidx++)
-        {
-            fpdtype_t tmp = 0.0;
+        fpdtype_t fk = ffac[${kdeg}];
 
-            // Group terms by basis order
-        % for d in range(order + 1):
-            tmp += ffac[${d}]*(${' + '.join(f'vdm[uidx][{k}]*umodes[{k}][vidx]'
-                                              for k, dd in enumerate(ubdegs) if dd == d)});
-        % endfor
-
-            uf[uidx][vidx] = tmp;
-        }
+    % for vidx in range(nvars):
+        umodes[k][${vidx}] *= fk;
+    % endfor
     }
+    @sync();
+
+    // Compute filtered solution
+    ${pyfr.expand('transform', 'vdm', 'umodes')};
 </%pyfr:macro>
 
 <%pyfr:macro name='apply_filter_single' params='up, f, entmin, dlim, plim, h'>
@@ -93,6 +97,8 @@
 </%pyfr:macro>
 
 <%pyfr:kernel name='entropyfilter' ndim='1'
+              coop='${str(nefpts)}'
+              filt_list='in list ixdtype_t'
               u='inout fpdtype_t[${str(nupts)}][${str(nvars)}]'
               uf='inout fpdtype_t[${str(nfpts)}][${str(nvars)}]'
               entmin_int='inout fpdtype_t[${str(nfaces)}]'
@@ -102,6 +108,10 @@
               m0='in broadcast fpdtype_t[${str(nfpts)}][${str(nupts)}]'
               mean_wts='in fpdtype_t[${str(nupts)}]'
               update='scalar ixdtype_t'>
+    shared s_u = @load(u);
+    shared fpdtype_t s_avg[${nvars}];
+    @sync();
+
     fpdtype_t dmin, pmin, emin;
     fpdtype_t f = 1.0;
 
@@ -109,13 +119,50 @@
     fpdtype_t entmin = ${fpdtype_max};
     for (int fidx = 0; fidx < ${nfaces}; fidx++) entmin = fmin(entmin, entmin_int[fidx]);
 
-    // Check if solution is within bounds
-    ${pyfr.expand('get_minima', 'u', 'uf', 'dmin', 'pmin', 'emin')};
-
     // Compute mean quantities using per-element weights
+    ${pyfr.expand('get_mean', 's_u', 'mean_wts', 's_avg')};
+
+  % if linearise:
+    @sync();
+
+    // Check if solution is within bounds
+    ${pyfr.expand('get_minima', 's_u', 'uf', 'dmin', 'pmin', 'emin')};
+  % else:
+    // Note the points of each lane which violate their bounds
+    fpdtype_uint_t oob[(${nefpts} + @lsz - 1) / @lsz];
+
+    for (int uidx = @lidx; uidx < ${nefpts}; uidx += @lsz)
+    {
+        fpdtype_t d, p, e;
+        fpdtype_t ui[${nvars}];
+
+        if (uidx < ${nupts})
+        {
+        % for vidx in range(nvars):
+            ui[${vidx}] = s_u[uidx][${vidx}];
+        % endfor
+        }
+    % if not fpts_in_upts:
+        else
+        {
+        % for vidx in range(nvars):
+            ui[${vidx}] = uf[uidx - ${nupts}][${vidx}];
+        % endfor
+        }
+    % endif
+
+        // Check the unfiltered point against its bounds
+        ${pyfr.expand('compute_entropy', 'ui', 'd', 'p', 'e')};
+        oob[uidx / @lsz] = d <= 0 || p <= 0 || e < entmin;
+    }
+
+    // Compute modal basis
+    ${pyfr.expand('transform', 'invvdm', 's_u')};
+  % endif
+
     fpdtype_t uavg[${nvars}];
     % for vidx in range(nvars):
-    uavg[${vidx}] = ${pyfr.dot('mean_wts[{k}]', f'u[{{k}}][{vidx}]', k=nupts)};
+    uavg[${vidx}] = s_avg[${vidx}];
     % endfor
 
     // Relax the entropy bound to one the fully filtered element can meet
@@ -123,49 +170,39 @@
     ${pyfr.expand('compute_entropy', 'uavg', 'davg', 'pavg', 'eavg')};
     entmin = fmin(entmin, eavg);
 
-    // Check if the element needs filtering
-    int oob = dmin <= 0 || pmin <= 0 || emin < entmin*${1 - e_tol};
-
     // Filter if out of bounds
     % if not linearise:
-    if (oob)
     {
-        // Compute modal basis
-        fpdtype_t umodes[${nupts}][${nvars}];
-        for (int uidx = 0; uidx < ${nupts}; uidx++)
-        {
-            for (int vidx = 0; vidx < ${nvars}; vidx++)
-            {
-                umodes[uidx][vidx] = ${pyfr.dot('invvdm[uidx][{k}]', 'u[{k}][vidx]', k=nupts)};
-            }
-        }
-
         // Setup filter (solve for f = exp(-zeta))
         fpdtype_t f_low, f_high, fnew;
-
         fpdtype_t h, h_low, h_high;
 
         // Set the floors which the filtered density and pressure must exceed
         fpdtype_t dlim = ${eps}*davg, plim = ${eps}*pavg;
 
         // Compute f on a rolling basis per solution point
-        fpdtype_t up[${order+1}][${nvars}];
+        fpdtype_t up[${order + 1}][${nvars}];
 
-        for (int uidx = 0; uidx < ${nefpts}; uidx++)
+        for (int uidx = @lidx; uidx < ${nefpts}; uidx += @lsz)
         {
-            // Group nodal contributions by common filter factor
-            % for pidx, vidx in pyfr.ndrange(order+1, nvars):
-            up[${pidx}][${vidx}] = (${' + '.join(f'vdm[uidx][{k}]*umodes[{k}][{vidx}]'
-                                                   for k, dd in enumerate(ubdegs) if dd == pidx)});
-            % endfor
-
-            // Compute constraints with current minimum f value
-            ${pyfr.expand('apply_filter_single', 'up', 'f', 'entmin',
-                          'dlim', 'plim', 'h_high')};
-
             // Update f if constraints aren't satisfied
-            if (h_high < 0)
+            if (oob[uidx / @lsz])
             {
+                // Group nodal contributions by common filter factor
+                % for pidx, vidx in pyfr.ndrange(order + 1, nvars):
+                up[${pidx}][${vidx}] = 0.0;
+                % endfor
+                % for pidx, kend in enumerate(degoffs[1:]):
+                for (int k = ${degoffs[pidx]}; k < ${kend}; k++)
+                {
+                    fpdtype_t vk = vdm[uidx][k];
+
+                % for vidx in range(nvars):
+                    up[${pidx}][${vidx}] += vk*s_u[k][${vidx}];
+                % endfor
+                }
+                % endfor
+
                 // Set root-finding interval
                 f_high = 1.0;
                 f_low = 0.0;
@@ -174,7 +211,7 @@
                 ${pyfr.expand('apply_filter_single', 'up', 'f_high', 'entmin',
                               'dlim', 'plim', 'h_high')};
                 h_low = 0;
-                int side = 0;
+                fpdtype_uint_t side = 0;
 
                 // Ask for no filtering if the unfiltered point is within bounds
                 f_low = (h_high >= 0) ? f_high : f_low;
@@ -211,37 +248,47 @@
             }
         }
 
+        // Take the smallest f over the points of the element
+        #pragma pyfr allreduce(f)
+        {
+            f = fmin(f, @partner(f));
+        }
+
         // Filter full solution with bounds-preserving f value
-        ${pyfr.expand('apply_filter_full', 'umodes', 'vdm', 'u', 'f')};
+        ${pyfr.expand('apply_filter_full', 's_u', 'vdm', 'f')};
 
         // Account for mass defect in reference-space filtering
-        fpdtype_t duavg[${nvars}] = {0};
-        % for vidx in range(nvars):
-        duavg[${vidx}] = uavg[${vidx}] - ${pyfr.dot('mean_wts[{k}]', f'u[{{k}}][{vidx}]', k=nupts)};
-        % endfor
+        ${pyfr.expand('get_mean', 's_u', 'mean_wts', 's_avg')};
+        @sync();
 
-        %for uidx, vidx in pyfr.ndrange(nupts, nvars):
-        u[${uidx}][${vidx}] += duavg[${vidx}];
+        for (int uidx = @lidx; uidx < ${nupts}; uidx += @lsz)
+        {
+        % for vidx in range(nvars):
+            s_u[uidx][${vidx}] += uavg[${vidx}] - s_avg[${vidx}];
         % endfor
+        }
+        @sync();
 
         // Interpolate the filtered solution to the flux points
+        for (int fidx = @lidx; fidx < ${nfpts}; fidx += @lsz)
+        {
         % if fpts_in_upts:
-        % for fidx, vidx in pyfr.ndrange(nfpts, nvars):
-        uf[${fidx}][${vidx}] = u[${fpts_map[fidx]}][${vidx}];
+            const int fmap[${nfpts}] = ${pyfr.carray(fpts_map)};
+
+        % for vidx in range(nvars):
+            uf[fidx][${vidx}] = s_u[fmap[fidx]][${vidx}];
         % endfor
         % else:
-        for (int fidx = 0; fidx < ${nfpts}; fidx++)
-        {
-            for (int vidx = 0; vidx < ${nvars}; vidx++)
-            {
-                uf[fidx][vidx] = ${pyfr.dot('m0[fidx][{k}]', 'u[{k}][vidx]',
-                                            k=nupts)};
-            }
-        }
+            fpdtype_t ufi[${nvars}] = @dot(m0[fidx], s_u);
+
+        % for vidx in range(nvars):
+            uf[fidx][${vidx}] = ufi[${vidx}];
+        % endfor
         % endif
+        }
 
         // Calculate minimum entropy from filtered solution
-        ${pyfr.expand('get_minima', 'u', 'uf', 'dmin', 'pmin', 'emin')};
+        ${pyfr.expand('get_minima', 's_u', 'uf', 'dmin', 'pmin', 'emin')};
     }
     % endif
 
@@ -257,33 +304,38 @@
             alpha = fmin(fmax(alpha, 0.0), 1.0);
             f = fmin(f, 1.0 - alpha);
 
-            % for uidx, vidx in pyfr.ndrange(nupts, 1 if fvar == 'd' else nvars):
-            u[${uidx}][${vidx}] += alpha*(uavg[${vidx}] - u[${uidx}][${vidx}]);
-            % endfor
-
-            for (int fidx = 0; fidx < ${nfpts}; fidx++)
+        % for v, npts in [('s_u', nupts), ('uf', nfpts)]:
+            for (int i = @lidx; i < ${npts}; i += @lsz)
             {
             % for vidx in range(1 if fvar == 'd' else nvars):
-                uf[fidx][${vidx}] += alpha*(uavg[${vidx}] - uf[fidx][${vidx}]);
+                ${v}[i][${vidx}] += alpha*(uavg[${vidx}] - ${v}[i][${vidx}]);
             % endfor
             }
+        % endfor
 
-            ${pyfr.expand('get_minima', 'u', 'uf', 'dmin', 'pmin', 'emin')};
+            ${pyfr.expand('get_minima', 's_u', 'uf', 'dmin', 'pmin', 'emin')};
         }
         % endfor
     }
+    @sync();
 
-    // Set new minimum entropy within element for next stage
-    if (update)
+    // Write the filtered solution back
+    @store(u, s_u);
+
+    if (@lidx == 0)
     {
-        // Hand on the entropy of the mean when filtered with no bound
-        fpdtype_t ehold = (entmin > ${-fpdtype_max}) ? entmin : eavg;
+        // Set new minimum entropy within element for next stage
+        if (update)
+        {
+            // Use the entropy of the mean as the bound where none has been set
+            fpdtype_t ehold = (entmin > ${-fpdtype_max}) ? entmin : eavg;
 
-% for fidx in range(nfaces):
-        entmin_int[${fidx}] = oob ? fmax(emin, ehold) : emin;
-% endfor
+        % for fidx in range(nfaces):
+            entmin_int[${fidx}] = fmax(emin, ehold);
+        % endfor
+        }
+
+        // Output the filter strength
+        ef_filter[0] = f;
     }
-
-    // Output the filter strength
-    ef_filter[0] = f;
 </%pyfr:kernel>
