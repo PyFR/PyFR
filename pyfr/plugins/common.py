@@ -207,3 +207,30 @@ class DatasetAppender:
                 self.file.swmr_mode = True
 
             self._i = 0
+
+
+class OutputClock:
+    def __init__(self, intg, dt, tol=None, initial=False):
+        self.dt = dt
+        self.tol = 5*intg.dtmin if tol is None else tol
+
+        # Register our output times with the integrator
+        intg.call_plugin_dt(intg.tcurr, dt)
+
+        self.reset(intg.tcurr)
+
+        # Mark a new run as due on its first call
+        if initial and not intg.isrestart:
+            self.tlast -= dt
+
+    def reset(self, t):
+        self.tbase = self.tlast = t
+
+    def is_due(self, t):
+        return t - self.tlast >= self.dt - self.tol
+
+    def advance_to(self, t):
+        # Count the whole output intervals which have elapsed
+        nout = (t - self.tbase + self.tol) // self.dt
+
+        self.tlast = self.tbase + nout*self.dt

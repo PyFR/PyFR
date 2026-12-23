@@ -67,3 +67,11 @@ data.  No parameters required.
    The wall distance is approximated as the physical distance from
    the wall face to the nearest interior solution point of the boundary
    element.
+
+nirf
+====
+
+Transforms the points, velocity and gradients of a
+:doc:`solver-plugin-nirf` run from the body frame to the lab frame.
+Reads ``apply-translation`` from ``[postproc-plugin-nirf]``, which also
+moves the body to its lab-frame position (defaults to ``false``).

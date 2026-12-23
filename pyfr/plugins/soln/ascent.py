@@ -13,6 +13,7 @@ from pyfr.mpiutil import get_comm_rank_root
 from pyfr.plugins.common import region_data
 from pyfr.plugins.postproc import FaceInfo, get_source
 from pyfr.plugins.soln.base import BaseSolnPlugin
+from pyfr.readers.native import Solution
 from pyfr.shapes import BaseShape, apply_op, proj_pts
 from pyfr.subdiv import get_subdiv
 from pyfr.util import (FilePathGen, first, paren_depths,
@@ -186,6 +187,13 @@ class _IntegratorAdapter:
         groups = {'grad'} if grads else set()
         names = self.source.pvar_names(groups=groups)
 
+        if pp_plugins:
+            # Give the plugins the state which a solution file would hold
+            state = self.intg.serialiser.serialise()
+            sfile = Solution(self.scfg, None, None, state=state)
+
+            self.source.prepare(self.mesh, sfile, pp_plugins)
+
         def get_pvars(etype, eidxs):
             # Stack the solution and any gradients as the reader does
             block = soln[etype][..., eidxs]
@@ -276,7 +284,9 @@ class _VolumeAscentOutput:
 
         # Interpolate the primitives to the subdiv points
         samples = apply_op(self.soln_ops[etype], block)
-        yield names, samples, self.plocs[etype]
+
+        # Pass a copy of the points, as transforms move them in place
+        yield names, samples, self.plocs[etype].copy()
 
     def _emit(self, mesh_n, dom, fname, arr):
         # Scalars publish at values; vectors split into values/x, /y, /z
@@ -497,6 +507,10 @@ class AscentRenderer:
             mesh_n[f'{dom}/fields/{fname}/volume_dependent'] = 'false'
             mesh_n[f'{dom}/fields/{fname}/topology'] = sname
 
+    def _write_coords(self, dom, sname, xyz):
+        for l, x in zip('xyz', xyz):
+            self.mesh_n[f'{dom}/coordsets/{sname}_coords/values/{l}'] = x
+
     def _write_domain(self, dom, sname, domid, etype, neles, xyz, conn):
         mesh_n = self.mesh_n
         cs = f'{sname}_coords'
@@ -508,9 +522,7 @@ class AscentRenderer:
         mesh_n[f'{dom}/topologies/{sname}/coordset'] = cs
         mesh_n[f'{dom}/topologies/{sname}/type'] = 'unstructured'
 
-        for l, x in zip('xyz', xyz):
-            mesh_n[f'{dom}/coordsets/{cs}/values/{l}'] = x
-
+        self._write_coords(dom, sname, xyz)
         self._write_field_meta(mesh_n, dom, sname)
 
         sdiv = get_subdiv(etype, self.divisor)
@@ -732,10 +744,11 @@ class AscentRenderer:
             pipe = self._pipelines[sname]
 
             # Assemble each field in the same patch order as the mesh
-            merged = defaultdict(list)
+            merged, plocs = defaultdict(list), []
             for args in source.samples(get_pvars, key):
                 # Run the postproc plugins for this source/key
                 data = pipe(*args)
+                plocs.append(data.ploc)
 
                 # Prepare the substitutions dictionary
                 subs = self._state(data) | data.pvars | {'t': tcurr}
@@ -748,6 +761,11 @@ class AscentRenderer:
 
                 for field, arr in data.fields.items():
                     merged[field].append(np.atleast_3d(arr))
+
+            # Republish the points where a transform has moved them
+            if any(pp.transform for pp in pipe.plugins):
+                xyz = source._points(key, np.hstack(plocs))
+                self._write_coords(dom, sname, xyz)
 
             out[sname][key] = [(self._field_name(sname, f), np.hstack(a))
                                for f, a in merged.items()]

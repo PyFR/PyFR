@@ -7,6 +7,7 @@ from pyfr.fieldexprs import FieldExprs
 from pyfr.inifile import Inifile
 from pyfr.mpiutil import get_comm_rank_root
 from pyfr.stats import tavg_exprs
+from pyfr.plugins.common import OutputClock
 from pyfr.plugins.mixins import BackendMixin, PostactionMixin, RegionMixin
 from pyfr.plugins.soln.base import BaseSolnPlugin
 from pyfr.util import first
@@ -72,12 +73,12 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
             raise ValueError('Gradients are not defined for this system')
 
         # Time averaging parameters
-        self.dtout = self.cfg.getfloat(cfgsect, 'dt-out')
+        dtout = self.cfg.getfloat(cfgsect, 'dt-out')
         self._accum_nsteps = self.nsteps
         self.nsteps = None
 
         # Register our output times with the integrator
-        intg.call_plugin_dt(intg.tcurr, self.dtout)
+        self._clock = OutputClock(intg, dtout)
 
         # Mark ourselves as not currently averaging
         self._started = False
@@ -243,7 +244,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
         self.prevstep = intg.nacptsteps
 
         # Reset the output clock to when averaging actually begins
-        self.tout_base = self.tout_last = intg.tcurr
+        self._clock.reset(intg.tcurr)
 
         # Initialize host arrays for output processing
         nexprs = len(self.aexprs)
@@ -298,7 +299,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
         self.prevstep = intg.nacptsteps
 
         # See if we are due to write and/or accumulate this step
-        dowrite = intg.tcurr - self.tout_last >= self.dtout - self.tol
+        dowrite = self._clock.is_due(intg.tcurr)
         doaccum = intg.nacptsteps % self._accum_nsteps == 0
 
         if dowrite or doaccum:
@@ -310,8 +311,7 @@ class TavgPlugin(PostactionMixin, RegionMixin, BackendMixin, BaseSolnPlugin):
                     self._write_avgs(intg)
 
                 # Advance the output clock to the most recent due time
-                nout = (intg.tcurr - self.tout_base + self.tol) // self.dtout
-                self.tout_last = self.tout_base + nout*self.dtout
+                self._clock.advance_to(intg.tcurr)
 
     @memoize
     def _get_zero_kerns(self):

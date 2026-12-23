@@ -95,6 +95,7 @@ class TavgBoundaryPostProcData(TavgDataMixin, BoundaryPostProcData):
 class StatsFinalisePostProc(BasePostProcPlugin):
     name = 'stats'
     export_types = '.*'
+    source_prefix = 'tavg'
 
     def __init__(self, source, cfg, export_type=None, kind=None, want=None):
         super().__init__(source, cfg, export_type, kind, want)
@@ -167,7 +168,6 @@ class TavgDataSource(BaseDataSource):
     prefix = 'tavg'
     adapters = {'volume': TavgPostProcData,
                 'boundary': TavgBoundaryPostProcData}
-    plugins = {'stats': StatsFinalisePostProc}
 
     @property
     def cfgsect(self):
@@ -250,6 +250,8 @@ class TavgDataSource(BaseDataSource):
         return dnames, derivs
 
     def prepare(self, mesh, soln, pp_plugins):
+        super().prepare(mesh, soln, pp_plugins)
+
         # Augment averaged data with derived fields, gradients and Laplacians
         aliases = self.texprs.aliases
         gridh = any(pp.needs_gridh for pp in pp_plugins)

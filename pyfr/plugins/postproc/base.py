@@ -11,6 +11,11 @@ class BasePostProcPlugin(BasePlugin):
     needs_gridh = False
     fields = {}
 
+    # Mark plugins which modify the data in place instead of adding fields
+    transform = False
+
+    source_prefix = None
+
     @property
     def needs_grads(self):
         return bool(self.grad_fields or self.lap_fields)
@@ -29,6 +34,9 @@ class BasePostProcPlugin(BasePlugin):
 
     def derived_fields(self, fields):
         return {}
+
+    def prepare(self, mesh, soln):
+        pass
 
     def run(self, data):
         no_grads = bool(self.grad_fields) and not data.has_grads
