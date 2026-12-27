@@ -59,10 +59,6 @@ class BaseBlasExtKernels:
             def retval(self):
                 return out.get()[0]
 
-            if svars:
-                def bind(self, *consts):
-                    pw.bind(**dict(zip(svars, consts)))
-
         return ReductionKernel([backend.kernel('copy', out, init), pw])
 
     def _index_expr(self, e, k, ix, vvars, pvars):

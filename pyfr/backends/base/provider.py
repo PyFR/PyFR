@@ -81,6 +81,19 @@ class BaseMetaKernel(Kernel):
     def leaves(self):
         return [l for k in self.kernels for l in k.leaves]
 
+    @ft.cached_property
+    def argnames(self):
+        return frozenset(n for k in self.kernels for n in k.argnames)
+
+    def bind(self, **kwargs):
+        if unknown := kwargs.keys() - self.argnames:
+            raise KeyError(f'Unknown kernel argument {min(unknown)!r}')
+
+        # Rebind the named arguments of each kernel which takes them
+        for k in self.kernels:
+            if names := k.argnames & kwargs.keys():
+                k.bind(**{n: kwargs[n] for n in names})
+
     def run(self, *args):
         for k in self.kernels:
             k.run(*args)

@@ -159,6 +159,6 @@ class PIControllerMixin:
 
         kern = self.backend.kernel('reduction', rop, [expr], vvars,
                                    svars=['rtol'], pvars={'atol': self._atols})
-        kern.bind(self._rtol)
+        kern.bind(rtol=self._rtol)
 
         return kern
