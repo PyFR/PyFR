@@ -24,9 +24,6 @@ class BaseToleranceController:
     # Log cost of the incumbent relative to the first incumbent
     relative_cost = 0.0
 
-    # Whether Newton may loosen the tolerance to avoid oversolving
-    safeguard = False
-
     @property
     def best_tol(self):
         return self._best_tol
@@ -54,8 +51,6 @@ class NullToleranceController(BaseToleranceController):
 
 
 class BaseProbeController(BaseToleranceController):
-    safeguard = True
-
     # Decades of gamma*dt drift after which the tolerances are re-probed
     _gdt_shift = 0.5
 
@@ -174,7 +169,7 @@ class BaseProbeController(BaseToleranceController):
         diffs = []
         for k, o in enumerate(order[:(len(means) + 1) // 2]):
             p, c = 2*k + o, 2*k + 1 - o
-            if c < len(means):
+            if max(p, c) < len(means):
                 diffs.append(means[p] - means[c])
             elif p < len(means) and ref is not None:
                 diffs.append(means[p] - ref)

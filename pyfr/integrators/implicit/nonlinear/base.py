@@ -94,6 +94,9 @@ class BaseNonlinearSolver(BaseImplicitIntegrator):
             residual_fn(self._solve_temp, f_reg, self._nl_resid)
             rnorm_new = self._calc_rnorm(self._nl_resid)
 
+            # Note the trial step the residual now belongs to
+            alpha_rnorm = alpha
+
             # Note the best trial step; false for non-finite norms
             if rnorm_new < rnorm_best:
                 alpha_best, rnorm_best = alpha, rnorm_new
@@ -113,8 +116,11 @@ class BaseNonlinearSolver(BaseImplicitIntegrator):
         self._add(1, u_reg, alpha, delta_reg, in_scale=self._scales,
                   in_scale_idxs=(1,))
 
-        # Recompute the residual
-        return self._residual_norm(t, u_reg, f_reg, residual_fn)
+        # Recompute the residual unless it belongs to the step taken
+        if alpha != alpha_rnorm:
+            rnorm_new = self._residual_norm(t, u_reg, f_reg, residual_fn)
+
+        return rnorm_new
 
     def _stage_solve(self, stage, t, u_reg, f_reg, residual_fn,
                      initial_guess_fn, gamma_dt):

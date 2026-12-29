@@ -21,6 +21,9 @@ class NewtonSolver(BaseNonlinearSolver):
         niters = krylov_total = precond_total = 0
         rhist = []
 
+        # Iterations within which a slowly converging solve must finish
+        nbudget = math.inf if self._linesearch else self._nl_maxiter
+
         for i in range(self._nl_maxiter):
             # Ensure we have a valid (scaled) residual norm
             if rnorm is None:
@@ -46,7 +49,7 @@ class NewtonSolver(BaseNonlinearSolver):
             elif self._nl_diverged(rnorm_init, rnorm):
                 break
             # Stop at a stalled residual; near the tolerance it has converged
-            elif self._nl_stalled(rhist, rnorm, tol, self._nl_maxiter - i):
+            elif self._nl_stalled(rhist, rnorm, tol, nbudget - i):
                 tol *= self._nl_stall_fact
                 break
 
@@ -111,10 +114,10 @@ class NewtonSolver(BaseNonlinearSolver):
 
         krylov_rtol, probe = self._select_krylov_tol(gamma_dt)
 
-        # Treat the tolerance as a cap unless it is fixed or a retry
-        safeguard = self._tol_controller.safeguard
-
         for i in range(self._tol_controller.max_retries + 1):
+            # Treat the tolerance as a cap unless it is a retry
+            safeguard = i == 0
+
             # Iterate
             stats = self._newton_iterate(
                 t, u_reg, f_reg, gamma_dt, residual_fn, guess_fn,
@@ -147,7 +150,6 @@ class NewtonSolver(BaseNonlinearSolver):
                 guess_fn = initial_guess_fn
 
             krylov_rtol *= self._retry_tol_fact
-            safeguard = False
 
         return stats._replace(
             nonlin_iters=niters, precond_apps=nprecond, nmatvec=nmatvec,
