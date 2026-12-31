@@ -17,7 +17,7 @@ class TavgDataMixin:
     def __init__(self, source, pvars, ploc, *args):
         self.texprs = source.texprs
 
-        # Keep the stored rows under their row names
+        # Keep the fields under their original names
         self._stored = pvars
 
         super().__init__(source, self._pvars(), ploc, *args)
@@ -182,8 +182,8 @@ class TavgDataSource(BaseDataSource):
         # Re-derive the expression lists from the stored configuration
         return tavg_exprs(self.cfg, self.cfgsect, self.ndims, self.elementscls)
 
-    def pvar_names(self, rownames, groups):
-        return list(rownames)
+    def pvar_names(self, data_fields, groups):
+        return list(data_fields)
 
     def to_pvars(self, block, groups):
         return block.astype(float)
@@ -283,12 +283,12 @@ class TavgDataSource(BaseDataSource):
 
             soln.data[et] = np.concatenate(stack, axis=1)
 
-        # Row names for the augmented data
-        rownames = [*soln.fields, *dnames]
+        # Name the fields in the order they appear in the augmented data
+        data_fields = [*soln.fields, *dnames]
         if gridh:
-            rownames += ['grid_hmin', 'grid_hmax']
+            data_fields += ['grid_hmin', 'grid_hmax']
 
-        soln.rownames = rownames
+        soln.data_fields = data_fields
 
-        # Report the names of the rows appended to the stored fields
-        return rownames[len(soln.fields):]
+        # Return the names of the additional fields
+        return data_fields[len(soln.fields):]

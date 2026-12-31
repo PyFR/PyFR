@@ -111,7 +111,7 @@ class Solution:
     config: object
     stats: object
     fields: list
-    rownames: list = None
+    data_fields: list = None
     groups: set = field(default_factory=set)
     data: dict = field(default_factory=dict)
     aux: dict = field(default_factory=dict)
@@ -262,10 +262,10 @@ class NativeReader:
         # Note which gradient and residual groups are present
         groups = {'grad', 'resid'} & set(dtype.names)
 
-        # Append any gradient and residual variables to the row names
-        rownames = fields + group_names(fields, self.mesh.ndims, groups)
+        # Append any gradient and residual names in data order
+        data_fields = fields + group_names(fields, self.mesh.ndims, groups)
 
-        return fields, groups, rownames
+        return fields, groups, data_fields
 
     def _unpack_esoln(self, soln, etype, esoln, dtype):
         dgroups = [g for g in dtype.names if g not in ('grad', 'resid', 'aux')]
@@ -330,7 +330,7 @@ class NativeReader:
                 # Build field list from the first dataset encountered
                 if soln.fields is None:
                     sfields = self._soln_fields(f[ek].dtype)
-                    soln.fields, soln.groups, soln.rownames = sfields
+                    soln.fields, soln.groups, soln.data_fields = sfields
 
                 esoln = escatter(f[ek])
                 if escatter.cnt:

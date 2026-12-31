@@ -27,14 +27,19 @@ def _unique_rows(keys):
         uniq, inv = np.unique(keys.ravel(), return_inverse=True)
         return uniq.reshape(-1, 1), inv
 
-    # lexsort + first-of-group is faster than struct-view for k>1
+    # Bring identical keys together by sorting on all columns
     order = np.lexsort(keys.T)
     srt = keys[order]
+
+    # Mark the first occurrence of each distinct key
     fmask = np.empty(n, dtype=bool)
     fmask[:1] = True
     fmask[1:] = (srt[1:] != srt[:-1]).any(axis=1)
+
+    # Number the groups from zero and restore the original input order
     inv = np.empty(n, dtype=int)
     inv[order] = np.cumsum(fmask) - 1
+
     return srt[fmask], inv
 
 
@@ -44,18 +49,23 @@ class Reducer:
     FX_MASK = np.uint64(0x7FFFFFFFFFFFFFFF)
 
     def __init__(self, comm, fkeys):
+        # Route keys by hash but identify matches using the full keys
         self.dd = DistributedDirectory(comm, self._hash_rows(fkeys))
         _, inv = _unique_rows(self.dd.scatter(fkeys))
 
-        # Group received entries by key
+        # Bring contributions for the same key together on every scatter
         self.dd.reorder(np.argsort(inv, kind='stable'))
+
+        # Locate the start of each group in the receive buffer
         self.counts = np.bincount(inv)
         self.starts = np.cumsum(self.counts) - self.counts
 
     def __call__(self, values):
-        # Sum each key's values and return the totals to every contributor
+        # Sum the contributions between successive group starts
         rv = self.dd.scatter(values)
         gv = np.add.reduceat(rv, self.starts, axis=0)
+
+        # Send a copy of each total back to every contributor
         return self.dd.gather(np.repeat(gv, self.counts, axis=0))
 
     @classmethod
@@ -68,19 +78,20 @@ class Reducer:
 
 
 class CleanToGrid:
-    # Accumulation chunk size, in items
+    # Target number of scalar values per accumulation buffer
     CHUNK_SZ = 2**15
 
-    # Batch width for averaging multiple items, in components
+    # Target number of field components to average together
     BATCH_NCOMP = 32
 
     @staticmethod
-    def _class_rows(g, classes):
-        # Rows of the given classes, or all rows when they cover the kind
-        if len(classes) == len(g.keys):
+    def _entity_pts(kind, entities):
+        # Select all points if every entity of this kind is present
+        if len(entities) == len(kind.keys):
             return Ellipsis
+        # Add the point offsets to the start of each selected entity
         else:
-            return (classes[:, None]*g.nint + np.arange(g.nint)).ravel()
+            return (entities[:, None]*kind.nint + np.arange(kind.nint)).ravel()
 
     def __init__(self, cnodemap, divmap, nsvptsmap, shared):
         self.comm, _, _ = get_comm_rank_root()
@@ -92,10 +103,10 @@ class CleanToGrid:
             topos[etype] = sdiv.topology(nsvptsmap[etype])
             ktypes.update(topos[etype].kinds)
 
-        # Reduce to obtain the global set of entities
+        # Agree on the entity kinds to process across all ranks
         ktypes = set().union(*self.comm.allgather(ktypes))
 
-        # Per-kind cross-etype dedup -> self.kinds (with emap populated)
+        # Identify common entities across element types on this rank
         self.kinds = {kind: self._init_kind(kind, topos, cnodemap, shared)
                       for kind in sorted(ktypes)}
 
@@ -108,30 +119,33 @@ class CleanToGrid:
             if kind not in topos[etype].kinds:
                 continue
 
+            # Match points using a common orientation for each entity
             keys, fsrc, cpos, nint = topos[etype].canonical_vdofs(kind, cn)
             evdofs[etype] = (keys, fsrc, cpos)
             klist.append(keys)
             kinfo = (nint, keys.shape[1])
 
-        # Agree on nint and key width across ranks
+        # Obtain the point count and key width from a rank with this kind
         nint, ncols = first_coll(self.comm, kinfo)
 
-        # Deduplicate canonical keys across all contributing etypes
+        # Assign one index per entity across all local element types
         akeys = np.concatenate(klist or [np.empty((0, ncols), dtype=int)])
         uniq, inv = _unique_rows(akeys)
 
-        # Select the classes which must be reduced across ranks
+        # Select entities whose corner nodes are all shared across ranks
         defidx = np.flatnonzero(np.isin(uniq, shared).all(axis=1))
 
-        # Map each etype's vdofs to their global class indices
+        # Give each entity a block of nint points in canonical order
         emap, off = {}, 0
         for etype, (keys, fsrc, cpos) in evdofs.items():
-            cls = inv[off:off + len(keys)]
-            emap[etype] = (np.unique(cls), fsrc, cls*nint + cpos)
+            ent = inv[off:off + len(keys)]
+            emap[etype] = (np.unique(ent), fsrc, ent*nint + cpos)
             off += len(keys)
 
-        # Determine counts
+        # Count elements by dividing the key counts by points per entity
         count = np.bincount(inv, minlength=len(uniq)) // max(nint, 1)
+
+        # Include contributions from other ranks in the counts
         reducer = Reducer(self.comm, uniq[defidx])
         count[defidx] = reducer(count[defidx])
 
@@ -142,46 +156,51 @@ class CleanToGrid:
         remap = np.empty((npts, neles), dtype=int)
         kept, koffs, off = [], {}, 0
 
-        # Merge coincident vdofs into unique kept positions
+        # Assign one output index to all copies of a point
         for kname, g in self.kinds.items():
             if (kp := g.emap.get(etype)) is None:
                 continue
 
-            # Local vdof positions within this etype's classes
-            classes, fsrc, fdst = kp
-            cls, cpos = divmod(fdst, g.nint)
-            lcls = np.searchsorted(classes, cls)
-            within = lcls*g.nint + cpos
+            # Recover the entity and the point's position within it
+            entities, fsrc, fdst = kp
+            ent, cpos = divmod(fdst, g.nint)
 
-            # First-occurrence source indices for each kept vdof
+            # Close gaps in the numbering for this element type
+            local = np.searchsorted(entities, ent)
+            within = local*g.nint + cpos
+
+            # Keep the first source for each point in output order
             ukept, fidx = np.unique(within, return_index=True)
-            ksrc = np.empty(len(classes)*g.nint, dtype=int)
+            ksrc = np.empty(len(entities)*g.nint, dtype=int)
             ksrc[ukept] = fsrc[fidx]
 
-            # Update the remap table and accumulate kept sources
+            # Map every source to its point in this kind's output slice
             remap.ravel()[fsrc] = off + within
             kept.append(ksrc)
             koffs[kname] = slice(off, off := off + len(ksrc))
 
-        # Body vdofs: unique by construction (sequential kept ids)
+        # Append each interior point once for every element
         bidxs = topo.body_idxs
         bpos = (bidxs[:, None]*neles + np.arange(neles)).ravel()
         remap[bidxs] = off + np.arange(bpos.size).reshape(-1, neles)
         kept.append(bpos)
 
+        # Index the output connectivity by element and then by point
         return Layout(np.ascontiguousarray(remap.T), np.concatenate(kept),
                       koffs, off, bidxs)
 
     @memoize
     def _scatter_plan(self, kname):
-        # Rows sharing an entry count are gathered at a common width
+        # Group destination points by the number of contributions
         g = self.kinds[kname]
 
-        nrows, plan = len(g.keys)*g.nint, {}
+        npts, plan = len(g.keys)*g.nint, {}
         for etype, (_, fsrc, fdst) in g.emap.items():
-            # Sorting by destination brings each row's entries together
-            counts = np.bincount(fdst, minlength=nrows)
+            # Group the source points by destination
+            counts = np.bincount(fdst, minlength=npts)
             sfsrc = fsrc[np.argsort(fdst, kind='stable')]
+
+            # Locate each destination's first source in the sorted list
             starts = np.cumsum(counts) - counts
 
             plan[etype] = blocks = []
@@ -189,42 +208,48 @@ class CleanToGrid:
                 if nfan == 0:
                     continue
 
-                # Here cols[i, j] is the jth entry of row rows[i]
-                rows = np.flatnonzero(counts == nfan)
-                cols = sfsrc[starts[rows][:, None] + np.arange(nfan)]
-                blocks.append((rows, np.ascontiguousarray(cols.T)))
+                # Select destinations with exactly nfan contributions
+                dstidxs = np.flatnonzero(counts == nfan)
+
+                # Gather nfan consecutive source indices per destination
+                srcidxs = sfsrc[starts[dstidxs][:, None] + np.arange(nfan)]
+
+                # Put the destination axis last for chunked gathers
+                blocks.append((dstidxs, np.ascontiguousarray(srcidxs.T)))
 
         return plan
 
     def _scatter(self, psum, src, blocks, buf, accum):
         csize = buf.shape[1]
 
-        for rows, cols in blocks:
-            for rs, cs in zip_chunks(csize, rows, cols, axis=-1):
-                # The first slot seeds the sum and the rest add into it
-                head, *tail = cs
-                acc, tmp = buf[:, :len(rs)]
+        for dstidxs, srcidxs in blocks:
+            for dst, idxs in zip_chunks(csize, dstidxs, srcidxs, axis=-1):
+                # Initialise each sum with the first contribution
+                head, *tail = idxs
+                acc, tmp = buf[:, :len(dst)]
                 np.take(src, head, axis=0, out=acc, mode='clip')
-                for col in tail:
-                    np.take(src, col, axis=0, out=tmp, mode='clip')
+
+                # Gather the remaining contributions into the spare buffer
+                for idx in tail:
+                    np.take(src, idx, axis=0, out=tmp, mode='clip')
                     acc += tmp
 
                 if accum:
-                    psum[rs] += acc
+                    psum[dst] += acc
                 else:
-                    psum[rs] = acc
+                    psum[dst] = acc
 
     def select(self, etype, values):
+        # Select one representative value per point without averaging
         flat = values.reshape(-1, *values.shape[2:])
         return flat[self.layouts[etype].kept]
 
     def average(self, fields, ncomp, dtype):
-        # Per-kind: accumulate sums -> exchange deficient sums -> divide by
-        # precomputed topological count
+        # Index each source as point*neles + element
         vdofvals = {etype: vals.reshape(-1, ncomp)
                     for etype, vals in fields.items()}
 
-        # Chunking keeps the accumulator resident across the gather slots
+        # Limit the storage for partial sums and incoming contributions
         csize = max(1, self.CHUNK_SZ // ncomp)
         buf = np.empty((2, csize, ncomp), dtype=dtype)
 
@@ -234,28 +259,28 @@ class CleanToGrid:
             psum = np.zeros((len(g.keys)*g.nint, ncomp), dtype=dtype)
             plan = self._scatter_plan(kname)
 
-            # Non-finite values from guarded ratios propagate by design
+            # Allow non-finite values from guarded ratios to propagate
             with np.errstate(invalid='ignore'):
-                # The first etype seeds the sums and the rest add into them
+                # Accumulate contributions across local element types
                 for i, etype in enumerate(g.emap):
                     self._scatter(psum, vdofvals[etype], plan[etype], buf,
                                   accum=i > 0)
 
-                # Sum the shared classes across ranks
-                rows = self._class_rows(g, g.defidx)
-                vals = psum[rows].reshape(len(g.defidx), g.nint, ncomp)
-                psum[rows] = g.reducer(vals).reshape(-1, ncomp)
+                # Exchange all points of each shared entity as one block
+                pts = self._entity_pts(g, g.defidx)
+                vals = psum[pts].reshape(len(g.defidx), g.nint, ncomp)
+                psum[pts] = g.reducer(vals).reshape(-1, ncomp)
 
-                # Divide by the number of contributions to each class
+                # Divide all points and components by their entity's count
                 pv = psum.reshape(len(g.keys), g.nint, ncomp)
                 pv /= g.count[:, None, None]
 
             # Extract each element type's slice of the averaged values
-            for etype, (classes, _, _) in g.emap.items():
+            for etype, (entities, _, _) in g.emap.items():
                 kslice = self.layouts[etype].koffs[kname]
-                out[etype][kslice] = psum[self._class_rows(g, classes)]
+                out[etype][kslice] = psum[self._entity_pts(g, entities)]
 
-        # Copy unshared body values into each element type's output
+        # Copy interior values without averaging
         for etype, vals in fields.items():
             lay = self.layouts[etype]
             if len(lay.bidxs) and len(vals):
@@ -270,7 +295,7 @@ class CleanToGrid:
         ncomps = np.array(widths, dtype=int)
         self.comm.Allreduce(mpi.IN_PLACE, ncomps, op=mpi.MAX)
 
-        # Group items by data type into bounded-width batches
+        # Batch fields of the same type without splitting a field
         batches = defaultdict(list)
         for i, ((_, dt), w) in enumerate(zip(items, ncomps)):
             grp = batches[np.dtype(dt).type]
@@ -279,10 +304,11 @@ class CleanToGrid:
 
             grp[-1].append(i)
 
-        # Average each batch and split into per-item outputs
+        # Average each batch and restore the original field order
         out = [None]*len(items)
         for dt, grp in batches.items():
             for ids in grp:
+                # Mark the component boundaries between fields
                 offs = list(it.accumulate(ncomps[ids], initial=0))
                 efs = [items[i][0] for i in ids]
 
@@ -293,6 +319,8 @@ class CleanToGrid:
                     bef[et] = np.concatenate(parts, axis=2, dtype=dt)
 
                 avg = self.average(bef, offs[-1], dt)
+
+                # Recover each field from its slice of the averaged batch
                 for i, (a, b) in zip(ids, it.pairwise(offs)):
                     out[i] = {et: v[:, a:b] for et, v in avg.items()}
 
@@ -300,14 +328,14 @@ class CleanToGrid:
 
 
 class FieldRecovery:
-    # Differentiated block chunk size, in items
+    # Target number of scalar derivatives per chunk
     CHUNK_SZ = 2**21
 
     def __init__(self, mesh, cfg):
         self.order = p = cfg.getint('solver', 'order')
         self.mesh, self.cfg, self.ndims = mesh, cfg, mesh.ndims
 
-        # Per-etype metric terms and nodal transfer operators
+        # Build the metric and interpolation operators for each element type
         self.metrics, self.gops, self.fops = {}, {}, {}
         self.up2n, self.n2up, self.n2g = {}, {}, {}
         cnodemap, divmap, nsvptsmap = {}, {}, {}
@@ -317,25 +345,29 @@ class FieldRecovery:
             metrics = MeshMetrics(shape, mesh.spts[et], mesh.spts_curved[et])
             nodes = shapecls.std_ele(p)
 
-            # Gradient operator flattened for BLAS; J^-1 from the smats
+            # Stack the derivative matrices by reference direction
             jac = shape.ubasis.jac_nodal_basis_at(shape.upts)
             jacop = jac.swapaxes(1, 2).reshape(-1, shape.nupts)
+
+            # Divide every metric component by the point's Jacobian determinant
             rcpd = metrics.rcpdjac_at('upts')
             jinv = metrics.smat_at('upts')*rcpd[None, :, None, :]
 
             self.metrics[et] = metrics
             self.gops[et] = (jacop, jinv)
 
-            # Build nodal transfer operators for the boundary nodes
+            # Exclude interior nodes from the averaging step
             nbasis = get_basis(et, p, nodes)
             bmask = np.ones(len(nodes), dtype=bool)
             bmask[get_subdiv(et, p).topology(nodes).body_idxs] = False
             bnodes = nodes[bmask]
+
+            # Transfer values to boundary nodes and corrections back
             self.up2n[et] = shape.ubasis.nodal_basis_at(bnodes)
             self.n2up[et] = nbasis.nodal_basis_at(shape.upts)[:, bmask]
             self.n2g[et], self.fops[et] = self._face_ops(shape, bnodes)
 
-            # Corner node numbers key the shared-vdof classes
+            # Identify vertices, edges and faces by their corner nodes
             snodes = mesh.spts_nodes[et]
             cidxs = shapecls.corner_pts_idxs(snodes.shape[1])
             cnodemap[et] = snodes[:, cidxs]
@@ -344,7 +376,7 @@ class FieldRecovery:
         shared = np.fromiter(mesh.shared_nodes.by_node, dtype=int)
         self.cleaner = CleanToGrid(cnodemap, divmap, nsvptsmap, shared)
 
-        # Map each element's boundary nodes onto the averaged values
+        # Match the averaging indices to the (node, element) field axes
         self.remap = {et: self.cleaner.layouts[et].remap.T.copy()
                       for et in mesh.spts}
 
@@ -356,20 +388,26 @@ class FieldRecovery:
         # Build surface correction and quadrature operators for each face
         n2g, fops = np.zeros((shape.ndims*shape.nupts, len(bnodes))), []
         for kind, proj, norm in shape.faces:
-            # Match the face nodes to their boundary nodes
+            # Match each projected face node to the nearest boundary node
             fnodes = subclass_where(BaseShape, name=kind).std_ele(p)
             pfnodes = proj_pts(proj, fnodes)
             fb = np.linalg.norm(bnodes - pfnodes[:, None], axis=2).argmin(1)
 
-            # Map face quadrature values to transformed gradient corrections
+            # Integrate products of degree-p basis functions on the face
             qr = get_quadrule(kind, qdeg=max(2*p, 1))
             qpts = proj_pts(proj, qr.pts)
+
+            # Lift the weighted face values to the solution points
             oq = ou.T @ (ubasis.ortho_basis_at(qpts)*qr.wts)
+
+            # Split the lift into components along the reference normal
             q2g = (np.asarray(norm)[:, None, None]*oq).reshape(-1, len(qpts))
             fn2q = get_basis(kind, p, fnodes).nodal_basis_at(qr.pts)
 
-            # Accumulate the nodal correction and record the face operators
+            # Combine the lifts from all faces meeting at each node
             n2g[:, fb] += q2g @ fn2q
+
+            # Retain the face operators for boundary state corrections
             fops.append((qpts, fb, ubasis.nodal_basis_at(qpts), fn2q, q2g))
 
         return n2g, fops
@@ -379,23 +417,27 @@ class FieldRecovery:
         nodal = {}
         for et, f in fmap.items():
             fn = apply_op(self.up2n[et], f)
+
+            # Pack all field axes into (node, element, component) order
             nodal[et] = fn.reshape(len(fn), -1, fn.shape[-1]).swapaxes(1, 2)
 
-        # Component count and data type, from any rank holding elements
+        # Obtain the component count and data type even on empty ranks
         ninfo = first(((n.shape[-1], n.dtype) for n in nodal.values()), None)
         ncomp, dtype = first_coll(self.cleaner.comm, ninfo)
         avg = self.cleaner.average(nodal, ncomp, dtype)
 
-        # Compute the common-value jumps at the boundary nodes
+        # Gather the mean at each local node and subtract its own value
         out = {}
         for et, f in fmap.items():
             nd = np.take(avg.pop(et), self.remap[et], axis=0) - nodal[et]
+
+            # Restore the original field axes with elements last
             out[et] = nd.swapaxes(1, 2).reshape(-1, *f.shape[1:])
 
         return out
 
     def average(self, fmap):
-        # Node-average per-etype (nupts, ..., neles) fields across elements
+        # Compute the change needed to match the mean at each boundary node
         ndeltas = self._nodal_deltas(fmap)
 
         # Lift the boundary-node jumps to the solution points
@@ -407,7 +449,7 @@ class FieldRecovery:
         if not self.mesh.bcon:
             return []
 
-        # Boundaries whose classes define a common interface state
+        # Identify boundary conditions that provide a common state
         from pyfr.solvers.base import BaseSystem
 
         scls = subclass_where(BaseSystem,
@@ -430,12 +472,12 @@ class FieldRecovery:
         for et, fidx, eidxs in con.items():
             qpts, fb, u2q, fn2q, q2g = self.fops[et][fidx]
 
-            # Unit outward normals at the face quadrature points
+            # Form the outward unit normal at each face quadrature point
             pn = self.metrics[et].pnorm_at(qpts, fidx)
             pn = pn[:, eidxs].transpose(2, 0, 1)
             nl = pn / np.linalg.norm(pn, axis=0)
 
-            # Interior state at the face quadrature points
+            # Interpolate all variable and element pairs to the face
             ul = apply_op(u2q, fmap[et][:, *np.ix_(vidxs, eidxs)])
             ulv = list(ul.swapaxes(0, 1))
 
@@ -447,18 +489,22 @@ class FieldRecovery:
             else:
                 urv = state(ulv, nl)
 
-            # Correct the transformed gradients for the residual boundary jump
+            # Interpolate the nodal jump to the face quadrature points
             nd = apply_op(fn2q, ndeltas[et][np.ix_(fb, vidxs, eidxs)])
             ur = np.stack(urv, axis=1).astype(ul.dtype, copy=False)
+
+            # Subtract the jump already applied by the nodal correction
             dg = apply_op(q2g, ur - ul - nd)
             dg = dg.reshape(self.ndims, -1, *ur.shape[1:])
+
+            # Correct only the variables supplied by the boundary state
             refg[et][:, :, *np.ix_(vidxs, eidxs)] += dg
 
     def grad_corrected(self, fmap, vidxs=(), elementscls=None):
-        # Common-value deltas at the boundary nodes
+        # Compute the jumps from local to averaged boundary values
         ndeltas = self._nodal_deltas(fmap)
 
-        # Compute the corrected gradients in transformed space
+        # Add the lifted jumps to the reference derivatives
         refg = {}
         for et, f in fmap.items():
             rg = apply_op(self.gops[et][0], f)
@@ -471,33 +517,40 @@ class FieldRecovery:
                 self._bc_grad(refg, fmap, ndeltas, con, state, vidxs,
                               elementscls)
 
-        # Transform the gradients from reference to physical space
+        # Sum over reference directions i to get physical derivatives k
         return {et: np.einsum('ijkm,ijlm->jlkm', self.gops[et][1], rg)
                 for et, rg in refg.items()}
 
     def laplacian_of(self, gmap):
-        # Stabilised divergence: average, differentiate, average again
+        # Average the gradients before taking their divergence
         lap = {}
         for et, g in self.average(gmap).items():
             jacop, jinv = self.gops[et]
             nupts, neles = len(g), g.shape[-1]
+
+            # Differentiate all fields and gradient components together
             gf = g.reshape(nupts, -1, neles)
 
-            # Chunked so the differentiated block never reaches memory
+            # Limit temporary storage for the differentiated gradients
             csize = max(1, self.CHUNK_SZ // (len(jacop)*gf.shape[1]))
 
             lap[et] = np.empty((nupts, g.shape[1], neles), g.dtype)
             chunks = zip_chunks(csize, lap[et], gf, jinv, axis=-1)
 
             for lchunk, gchunk, jchunk in chunks:
+                # Separate reference derivatives from gradient components
                 refg = apply_op(jacop, gchunk)
                 refg = refg.reshape(-1, *g.shape[:-1], lchunk.shape[-1])
+
+                # Transform derivatives i and sum the diagonal over k
                 np.einsum('ijkm,ijlkm->jlm', jchunk, refg, out=lchunk)
 
+        # Average the Laplacians at shared nodes
         return self.average(lap)
 
     def grid_spacing(self, et):
-        # Directional grid spacings from the Jacobian rows
+        # Divide the reference width by each inverse Jacobian row norm
         hdir = 2 / np.linalg.norm(self.gops[et][1], axis=2)
 
+        # Keep the smallest and largest spacing at each solution point
         return np.stack([hdir.min(axis=0), hdir.max(axis=0)], axis=1)

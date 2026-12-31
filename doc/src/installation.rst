@@ -135,14 +135,19 @@ or greater. The backend requires:
 
 #. `CUDA <https://developer.nvidia.com/cuda-downloads>`_ >= 11.4
 
+.. _install hip backend:
+
 HIP Backend
 ^^^^^^^^^^^
 
-The HIP backend targets AMD GPUs which are supported by the ROCm stack.
-The backend requires:
+The HIP backend requires `ROCm <https://rocm.docs.amd.com/>`_ 10.1 or
+later and a supported AMD GPU.  Install the HIP runtime and rocBLAS
+from the same ROCm release.
 
-#. `ROCm <https://docs.amd.com/>`_ >= 7.14
-#. `rocBLAS <https://github.com/ROCm/rocBLAS>`_ >= 5.5.0
+`ROCm 10.1`_ includes HIP 7.16.0 and rocBLAS 5.7.0.
+
+.. _ROCm 10.1:
+   https://rocm.docs.amd.com/en/docs-10.1.0/about/release-notes.html
 
 Metal Backend
 ^^^^^^^^^^^^^

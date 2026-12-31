@@ -52,12 +52,12 @@ class _CLIAdapter:
 
         # Discard the residual group and, unless needed, the gradient group
         soln.groups &= {'grad'} if grads else set()
-        nrows = nvars*(1 + ndims) if 'grad' in soln.groups else nvars
-        soln.rownames = soln.rownames[:nrows]
-        soln.data = {et: d[:, :nrows] for et, d in soln.data.items()}
+        nfields = nvars*(1 + ndims) if 'grad' in soln.groups else nvars
+        soln.data_fields = soln.data_fields[:nfields]
+        soln.data = {et: d[:, :nfields] for et, d in soln.data.items()}
 
         self.source.prepare(self.mesh, soln, pp_plugins)
-        names = self.source.pvar_names(soln.rownames, soln.groups)
+        names = self.source.pvar_names(soln.data_fields, soln.groups)
 
         def get_pvars(etype, eidxs):
             block = soln.data[etype][..., eidxs]

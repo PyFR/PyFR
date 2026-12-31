@@ -90,7 +90,7 @@ class BaseDataSource:
 
         return []
 
-    def pvar_names(self, rownames, groups):
+    def pvar_names(self, data_fields, groups):
         pass
 
     def to_pvars(self, block, groups):
@@ -101,7 +101,7 @@ class SolnDataSource(BaseDataSource):
     prefix = 'soln'
     adapters = {'volume': PostProcData, 'boundary': BoundaryPostProcData}
 
-    def pvar_names(self, rownames=None, groups=()):
+    def pvar_names(self, data_fields=None, groups=()):
         privars = self.elementscls.privars(self.ndims, self.cfg)
 
         return privars + group_names(privars, self.ndims, groups)
@@ -121,7 +121,7 @@ class SolnDataSource(BaseDataSource):
             data[et] = np.concatenate([d[:, :nvars], g, d[:, nvars:]], axis=1)
 
         gnames = group_names(soln.fields, mesh.ndims, {'grad'})
-        soln.rownames[nvars:nvars] = gnames
+        soln.data_fields[nvars:nvars] = gnames
         soln.groups.add('grad')
 
     def to_pvars(self, block, groups):

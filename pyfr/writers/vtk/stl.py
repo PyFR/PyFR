@@ -140,7 +140,7 @@ class VTKSTLWriter(BaseVTKWriter):
         mesh, soln = self.mesh, self.soln
         pts, pinv, spts, slocs = self._stl_pts
         _, rank, root = get_comm_rank_root()
-        nsoln = len(soln.rownames)
+        nsoln = len(soln.data_fields)
 
         # STL carries no per-element cell data; keep only point fields
         self._extra_fields = {n: m for n, m in self._extra_fields.items()
@@ -185,7 +185,7 @@ class VTKSTLWriter(BaseVTKWriter):
 
             # Run postproc plugins at the sample points
             if self.pp_pipe.plugins:
-                names = self.source.pvar_names(soln.rownames, soln.groups)
+                names = self.source.pvar_names(soln.data_fields, soln.groups)
 
                 # Copy the points, as transforms move them in place
                 spts = spts.copy()

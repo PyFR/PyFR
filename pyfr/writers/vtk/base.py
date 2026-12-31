@@ -127,8 +127,8 @@ class BaseVTKWriter(BaseWriter):
 
     def _postproc(self, soln, ploc, *extra):
         if self.pp_pipe.plugins:
-            rownames, groups = self.soln.rownames, self.soln.groups
-            names = self.source.pvar_names(rownames, groups)
+            data_fields, groups = self.soln.data_fields, self.soln.groups
+            names = self.source.pvar_names(data_fields, groups)
             return self.pp_pipe(names, soln, ploc, *extra).fields
         else:
             return {}
@@ -291,10 +291,10 @@ class BaseVTKWriter(BaseWriter):
         # Remove the unneeded groups from the solution
         dropped = {p for p in ('grad', 'resid') if not needed(p)}
         drop = tuple(f'{p}_' for p in dropped)
-        keep = [not n.startswith(drop) for n in self.soln.rownames]
+        data_fields = self.soln.data_fields
+        keep = [not n.startswith(drop) for n in data_fields]
         if not all(keep):
-            rownames = self.soln.rownames
-            self.soln.rownames = [n for n, k in zip(rownames, keep) if k]
+            self.soln.data_fields = [n for n, k in zip(data_fields, keep) if k]
             for et, d in self.soln.data.items():
                 self.soln.data[et] = d[:, keep]
         self.soln.groups -= dropped

@@ -167,9 +167,9 @@ class HIPWrappers(LibWrapper):
             major, rem = divmod(version.value, 10000000)
             minor, patch = divmod(rem, 100000)
 
-            if (major, minor, patch) < (6, 4, 1):
+            if (major, minor, patch) < (7, 16, 0):
                 raise RuntimeError(f'HIP version {major}.{minor}.{patch} '
-                                   '< 6.4.1')
+                                   '< 7.16.0 (ROCm 10.1)')
 
     def _transname(self, name):
         return name.removesuffix('R0600')

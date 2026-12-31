@@ -617,7 +617,7 @@ class VTKSpanwiseWriter(BaseVTKWriter):
         shapes = {et: self._get_shape(et, self.cfg)
                   for et in self.reader.mesh.etypes}
 
-        nfields = len(self.soln.rownames)
+        nfields = len(self.soln.data_fields)
         kwargs = dict(mesh=self.mesh, cfg=self.cfg, shapes=shapes,
                       axis=self.axis, nfields=nfields,
                       vis_pts_2d=self._vis_pts_2d())

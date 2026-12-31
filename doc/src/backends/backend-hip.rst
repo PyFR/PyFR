@@ -2,6 +2,9 @@
 [backend-hip]
 *************
 
+See the :ref:`HIP installation requirements <install hip backend>` for
+the minimum ROCm version and required libraries.
+
 Parameterises the HIP backend with
 
 #. ``device-id`` --- method for selecting which device(s) to run on:

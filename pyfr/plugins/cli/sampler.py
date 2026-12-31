@@ -839,12 +839,12 @@ class SamplerCLIPlugin(BaseCLIPlugin):
                 raise ValueError('Primitive output only supported for '
                                  'solution files')
 
-            fields = source.pvar_names(soln.rownames, soln.groups)
+            fields = source.pvar_names(soln.data_fields, soln.groups)
 
             # Convert the solution point data to primitive variables
             sdata = [source.to_pvars(d, soln.groups) for d in sdata]
         else:
-            fields = list(soln.rownames)
+            fields = list(soln.data_fields)
 
         # Construct and configure the point sampler
         sampler = PointSampler(mesh, pts, locs)
